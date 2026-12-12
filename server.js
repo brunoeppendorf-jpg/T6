@@ -1,6 +1,6 @@
-// Heftweise – Server fuer die Schulsachen-Boerse der Sportschule Halle
-// Nutzer-Passwoerter werden ausschliesslich gehasht gespeichert (bcrypt).
-// Passwort-Hashes verlassen den Server nie - der Client bekommt nur Name/Klasse/Nutzername.
+// Heftweise – Server fuer die SchoolSupply Schulsachen-Boerse
+// Nutzer- und Schulpasswoerter werden ausschliesslich gehasht gespeichert (bcrypt).
+// Passwort-Hashes verlassen den Server nie - der Client bekommt nur Name/Klasse/Nutzername/Schule.
 
 const express = require('express');
 const bcrypt = require('bcryptjs');
@@ -12,10 +12,18 @@ const path = require('path');
 const app = express();
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, 'data'));
 const DATA_FILE = path.join(DATA_DIR, 'state.json');
+const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
 const PORT = process.env.PORT || 3000;
 const SALT_ROUNDS = 12;
-const SCHOOL_ID = 'sportschule-halle';
+const DEFAULT_SCHOOL = { id: 'sportschule-halle', name: 'Sportschule Halle' };
 const ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'bruno-eppendorf';
+const MAX_IMAGES = 4;
+const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+const IMAGE_TYPES = {
+  'image/jpeg': { ext: 'jpg', magic: [0xff, 0xd8, 0xff] },
+  'image/png': { ext: 'png', magic: [0x89, 0x50, 0x4e, 0x47] },
+  'image/webp': { ext: 'webp', magic: [0x52, 0x49, 0x46, 0x46] },
+};
 const schoolTicketKey = crypto.randomBytes(32);
 const limitAccessAttempts = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -28,12 +36,16 @@ app.use('/api', (req, res, next) => {
   res.set('Cache-Control', 'no-store');
   next();
 });
+// Inserate duerfen Bilder enthalten und brauchen deshalb ein groesseres Limit.
+app.use('/api/listings', express.json({ limit: '12mb' }));
 app.use(express.json({ limit: '2mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
+app.use('/uploads', (req, res, next) => {
+  res.set('X-Content-Type-Options', 'nosniff');
+  next();
+}, express.static(UPLOAD_DIR, { fallthrough: false, maxAge: '7d', index: false }));
 
 // ---------- Sessions (einfaches Token-System, nur im Arbeitsspeicher) ----------
-// token -> username. Geht bei einem Server-Neustart verloren, dann muss man sich
-// neu einloggen - fuer diese Groessenordnung bewusst so einfach gehalten.
 const sessions = new Map();
 
 function makeToken() {
@@ -56,18 +68,30 @@ function readState() {
   try {
     raw = fs.readFileSync(DATA_FILE, 'utf-8');
   } catch (error) {
-    if (error.code === 'ENOENT') {
-      return { users: [], listings: [], messages: [] };
-    }
-    throw error;
+    if (error.code !== 'ENOENT') throw error;
+    raw = '{"users":[],"listings":[],"messages":[]}';
   }
 
   const state = JSON.parse(raw);
   if (!Array.isArray(state?.users) || !Array.isArray(state.listings) ||
-      (state.messages !== undefined && !Array.isArray(state.messages))) {
+      (state.messages !== undefined && !Array.isArray(state.messages)) ||
+      (state.schools !== undefined && !Array.isArray(state.schools))) {
     throw new Error('Ungültige Datendatei: ' + DATA_FILE);
   }
   state.messages ??= [];
+  // Umstieg von der Ein-Schul-Version: bisheriges Schulpasswort und alle
+  // vorhandenen Konten und Inserate gehoeren zur Sportschule Halle.
+  if (!state.schools) {
+    state.schools = [{ ...DEFAULT_SCHOOL, passwordHash: state.schoolPasswordHash || null }];
+    delete state.schoolPasswordHash;
+  }
+  for (const user of state.users) {
+    if (user.admin !== true && !user.school) user.school = DEFAULT_SCHOOL.id;
+  }
+  for (const listing of state.listings) {
+    listing.school ??= DEFAULT_SCHOOL.id;
+    listing.images ??= [];
+  }
   return state;
 }
 
@@ -88,19 +112,42 @@ function validNewPassword(password, minimum) {
     Buffer.byteLength(password, 'utf8') <= 72;
 }
 
-function schoolSignature(expires, passwordHash) {
+function publicUser(user, state) {
+  const school = state.schools.find(s => s.id === user.school);
+  return {
+    username: user.username,
+    name: user.name,
+    klasse: user.klasse,
+    admin: user.admin === true,
+    school: user.school || null,
+    schoolName: school ? school.name : null,
+  };
+}
+
+function currentUser(req, state) {
+  return state.users.find(u => u.username === req.username);
+}
+
+// ---------- Schulzugang ----------
+// Ein Schul-Ticket bestaetigt fuer 30 Minuten, dass das Schulpasswort einer
+// bestimmten Schule eingegeben wurde. Aendert der Admin das Passwort, werden
+// alle offenen Tickets dieser Schule ungueltig.
+function schoolSignature(schoolId, expires, passwordHash) {
   return crypto.createHmac('sha256', schoolTicketKey)
-    .update(expires + '.' + passwordHash)
+    .update(schoolId + '.' + expires + '.' + passwordHash)
     .digest();
 }
 
-function validSchoolTicket(ticket, state) {
-  if (!state.schoolPasswordHash || typeof ticket !== 'string' ||
-      !/^\d{13}\.[0-9a-f]{64}$/.test(ticket)) return false;
-  const [expires, signature] = ticket.split('.');
-  return Number(expires) > Date.now() && crypto.timingSafeEqual(
-    Buffer.from(signature, 'hex'), schoolSignature(expires, state.schoolPasswordHash)
+function schoolFromTicket(ticket, state) {
+  const match = typeof ticket === 'string' && /^([a-z0-9-]{1,60})\.(\d{13})\.([0-9a-f]{64})$/.exec(ticket);
+  if (!match) return null;
+  const [, schoolId, expires, signature] = match;
+  const school = state.schools.find(s => s.id === schoolId);
+  if (!school || !school.passwordHash || Number(expires) <= Date.now()) return null;
+  const valid = crypto.timingSafeEqual(
+    Buffer.from(signature, 'hex'), schoolSignature(schoolId, expires, school.passwordHash)
   );
+  return valid ? school : null;
 }
 
 function schoolAccessRequired(res) {
@@ -116,26 +163,46 @@ function requireAdmin(req, res, next) {
   next();
 }
 
-function startSession(res, user) {
+function startSession(res, user, state) {
   const token = makeToken();
   sessions.set(token, user.username);
-  const { username, name, klasse } = user;
-  res.json({ user: { username, name, klasse, admin: user.admin === true }, token });
+  res.json({ user: publicUser(user, state), token });
 }
 
+function endSessionsOf(username) {
+  for (const [token, signedInUsername] of sessions) {
+    if (signedInUsername === username) sessions.delete(token);
+  }
+}
+
+app.get('/api/schools', (req, res) => {
+  const { schools } = readState();
+  res.json({
+    schools: schools
+      .filter(s => s.passwordHash)
+      .map(({ id, name }) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'de')),
+  });
+});
+
 app.post('/api/school/access', limitAccessAttempts, async (req, res, next) => {
-  const { school, password } = req.body || {};
-  if (school !== SCHOOL_ID || !validNewPassword(password, 8)) {
+  const { school: schoolId, password } = req.body || {};
+  if (typeof schoolId !== 'string' || !schoolId || typeof password !== 'string' || !password ||
+      Buffer.byteLength(password, 'utf8') > 72) {
     return res.status(400).json({ error: 'Bitte Schule und Schulpasswort angeben.' });
   }
   try {
-    const { schoolPasswordHash } = readState();
-    if (!schoolPasswordHash || !await bcrypt.compare(password, schoolPasswordHash) ||
-        readState().schoolPasswordHash !== schoolPasswordHash) {
+    const school = readState().schools.find(s => s.id === schoolId);
+    const passwordHash = school && school.passwordHash;
+    if (!passwordHash || !await bcrypt.compare(password, passwordHash) ||
+        readState().schools.find(s => s.id === schoolId)?.passwordHash !== passwordHash) {
       return res.status(403).json({ error: 'Das Schulpasswort ist falsch oder wurde noch nicht eingerichtet.' });
     }
     const expires = Date.now() + 30 * 60 * 1000;
-    res.json({ ticket: expires + '.' + schoolSignature(expires, schoolPasswordHash).toString('hex') });
+    res.json({
+      school: { id: school.id, name: school.name },
+      ticket: school.id + '.' + expires + '.' + schoolSignature(school.id, expires, passwordHash).toString('hex'),
+    });
   } catch (error) {
     next(error);
   }
@@ -143,28 +210,30 @@ app.post('/api/school/access', limitAccessAttempts, async (req, res, next) => {
 
 app.post('/api/register', limitAccessAttempts, async (req, res, next) => {
   const { username, password, name, klasse, schoolTicket } = req.body || {};
-  if (![username, name, klasse].every(value => typeof value === 'string' && value === value.trim() && value.length)) {
-    return res.status(400).json({ error: 'Bitte alle Felder ausfüllen.' });
+  if (![username, name, klasse].every(value => typeof value === 'string' && value === value.trim() && value.length && value.length <= 60)) {
+    return res.status(400).json({ error: 'Bitte alle Felder ausfüllen (jeweils höchstens 60 Zeichen).' });
   }
   if (!validNewPassword(password, 6)) {
     return res.status(400).json({ error: 'Das Passwort braucht mindestens 6 Zeichen und darf höchstens 72 UTF-8-Bytes lang sein.' });
   }
   try {
     let state = readState();
-    if (!validSchoolTicket(schoolTicket, state)) return schoolAccessRequired(res);
-    if (username.toLowerCase() === ADMIN_USERNAME.toLowerCase() || state.users.some(u => u.username === username)) {
+    if (!schoolFromTicket(schoolTicket, state)) return schoolAccessRequired(res);
+    if (username.toLowerCase() === ADMIN_USERNAME.toLowerCase() ||
+        state.users.some(u => u.username.toLowerCase() === username.toLowerCase())) {
       return res.status(409).json({ error: 'Dieser Nutzername ist schon vergeben.' });
     }
     const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
     state = readState();
-    if (!validSchoolTicket(schoolTicket, state)) return schoolAccessRequired(res);
-    if (state.users.some(u => u.username === username)) {
+    const school = schoolFromTicket(schoolTicket, state);
+    if (!school) return schoolAccessRequired(res);
+    if (state.users.some(u => u.username.toLowerCase() === username.toLowerCase())) {
       return res.status(409).json({ error: 'Dieser Nutzername ist schon vergeben.' });
     }
-    const user = { username, passwordHash, name, klasse };
+    const user = { username, passwordHash, name, klasse, school: school.id };
     state.users.push(user);
     writeState(state);
-    startSession(res, user);
+    startSession(res, user, state);
   } catch (error) {
     next(error);
   }
@@ -178,31 +247,86 @@ app.post('/api/login', limitAccessAttempts, async (req, res, next) => {
   }
   try {
     const state = readState();
-    if (!adminLogin && !validSchoolTicket(schoolTicket, state)) return schoolAccessRequired(res);
-    const user = state.users.find(u => u.username === username && (u.admin === true) === adminLogin);
+    const school = adminLogin ? null : schoolFromTicket(schoolTicket, state);
+    if (!adminLogin && !school) return schoolAccessRequired(res);
+    const user = state.users.find(u => u.username === username && (u.admin === true) === adminLogin &&
+      (adminLogin || u.school === school.id));
     if (!user || !await bcrypt.compare(password, user.passwordHash)) {
       return res.status(401).json({ error: 'Nutzername oder Passwort ist falsch.' });
     }
     const latest = readState();
-    if (!adminLogin && !validSchoolTicket(schoolTicket, latest)) return schoolAccessRequired(res);
+    if (!adminLogin && !schoolFromTicket(schoolTicket, latest)) return schoolAccessRequired(res);
     if (!latest.users.some(u => u.username === username && u.passwordHash === user.passwordHash)) {
       return res.status(401).json({ error: 'Bitte melde dich mit dem aktuellen Passwort an.' });
     }
-    startSession(res, user);
+    startSession(res, user, latest);
   } catch (error) {
     next(error);
   }
 });
 
-app.put('/api/admin/school-password', requireAuth, requireAdmin, async (req, res, next) => {
+// ---------- Admin ----------
+function slugify(name) {
+  return name.toLowerCase()
+    .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+    .normalize('NFKD').replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+    .slice(0, 50) || 'schule';
+}
+
+app.get('/api/admin/overview', requireAuth, requireAdmin, (req, res) => {
+  const state = readState();
+  res.json({
+    schools: state.schools.map(s => ({
+      id: s.id,
+      name: s.name,
+      hasPassword: Boolean(s.passwordHash),
+      userCount: state.users.filter(u => u.school === s.id).length,
+    })).sort((a, b) => a.name.localeCompare(b.name, 'de')),
+    users: state.users
+      .filter(u => u.admin !== true)
+      .map(u => publicUser(u, state))
+      .sort((a, b) => a.name.localeCompare(b.name, 'de')),
+  });
+});
+
+app.post('/api/admin/schools', requireAuth, requireAdmin, async (req, res, next) => {
+  const { name, password } = req.body || {};
+  const trimmed = typeof name === 'string' ? name.trim() : '';
+  if (!trimmed || trimmed.length > 80) {
+    return res.status(400).json({ error: 'Bitte einen Schulnamen mit höchstens 80 Zeichen angeben.' });
+  }
+  if (!validNewPassword(password, 8)) {
+    return res.status(400).json({ error: 'Das Schulpasswort braucht mindestens 8 Zeichen und darf höchstens 72 UTF-8-Bytes lang sein.' });
+  }
+  try {
+    const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
+    const state = readState();
+    if (state.schools.some(s => s.name.toLowerCase() === trimmed.toLowerCase())) {
+      return res.status(409).json({ error: 'Diese Schule gibt es schon.' });
+    }
+    const base = slugify(trimmed);
+    let id = base;
+    for (let n = 2; state.schools.some(s => s.id === id); n++) id = base + '-' + n;
+    state.schools.push({ id, name: trimmed, passwordHash });
+    writeState(state);
+    res.json({ ok: true, school: { id, name: trimmed } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.put('/api/admin/schools/:id/password', requireAuth, requireAdmin, async (req, res, next) => {
   const { password } = req.body || {};
   if (!validNewPassword(password, 8)) {
     return res.status(400).json({ error: 'Das Schulpasswort braucht mindestens 8 Zeichen und darf höchstens 72 UTF-8-Bytes lang sein.' });
   }
   try {
-    const schoolPasswordHash = await bcrypt.hash(password, SALT_ROUNDS);
+    const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
     const state = readState();
-    state.schoolPasswordHash = schoolPasswordHash;
+    const school = state.schools.find(s => s.id === req.params.id);
+    if (!school) return res.status(404).json({ error: 'Schule nicht gefunden.' });
+    school.passwordHash = passwordHash;
     writeState(state);
     res.json({ ok: true });
   } catch (error) {
@@ -222,9 +346,7 @@ app.put('/api/admin/user-password', requireAuth, requireAdmin, async (req, res, 
     if (!user) return res.status(404).json({ error: 'Nutzerkonto nicht gefunden.' });
     user.passwordHash = passwordHash;
     writeState(state);
-    for (const [token, signedInUsername] of sessions) {
-      if (signedInUsername === username) sessions.delete(token);
-    }
+    endSessionsOf(username);
     res.json({ ok: true });
   } catch (error) {
     next(error);
@@ -234,25 +356,74 @@ app.put('/api/admin/user-password', requireAuth, requireAdmin, async (req, res, 
 // ---------- Logout ----------
 app.post('/api/logout', requireAuth, (req, res) => {
   const auth = req.headers.authorization || '';
-  const token = auth.slice(7);
-  sessions.delete(token);
+  sessions.delete(auth.slice(7));
   res.json({ ok: true });
 });
 
+// ---------- Bilder ----------
+function saveImages(images) {
+  if (images === undefined) return [];
+  if (!Array.isArray(images) || images.length > MAX_IMAGES) {
+    throw Object.assign(new Error(`Höchstens ${MAX_IMAGES} Bilder pro Inserat.`), { status: 400, expose: true });
+  }
+  const decoded = images.map(dataUrl => {
+    const match = typeof dataUrl === 'string' && /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
+    const type = match && IMAGE_TYPES[match[1]];
+    const bytes = match && Buffer.from(match[2], 'base64');
+    if (!type || !bytes.length || bytes.length > MAX_IMAGE_BYTES ||
+        !type.magic.every((value, index) => bytes[index] === value)) {
+      throw Object.assign(new Error('Ein Bild ist ungültig oder größer als 2 MB.'), { status: 400, expose: true });
+    }
+    return { bytes, ext: type.ext };
+  });
+  fs.mkdirSync(UPLOAD_DIR, { recursive: true, mode: 0o700 });
+  return decoded.map(({ bytes, ext }) => {
+    const file = crypto.randomBytes(16).toString('hex') + '.' + ext;
+    fs.writeFileSync(path.join(UPLOAD_DIR, file), bytes, { mode: 0o600 });
+    return '/uploads/' + file;
+  });
+}
+
+function deleteImages(urls) {
+  for (const url of urls || []) {
+    const file = path.basename(String(url));
+    if (/^[0-9a-f]{32}\.(jpg|png|webp)$/.test(file)) {
+      fs.rm(path.join(UPLOAD_DIR, file), { force: true }, () => {});
+    }
+  }
+}
+
 // ---------- Inserate ----------
+// Mitglieder sehen nur die Inserate ihrer eigenen Schule, der Admin sieht alle.
 app.get('/api/listings', requireAuth, (req, res) => {
-  res.json({ listings: readState().listings });
+  const state = readState();
+  const user = currentUser(req, state);
+  if (!user) return res.status(401).json({ error: 'Nicht eingeloggt.' });
+  const listings = user.admin === true ? state.listings : state.listings.filter(l => l.school === user.school);
+  res.json({
+    listings: listings.map(l => ({
+      ...l,
+      schoolName: state.schools.find(s => s.id === l.school)?.name || '',
+    })),
+  });
 });
 
-app.post('/api/listings', requireAuth, (req, res) => {
-  const { title, category, price, condition, grade, emoji, desc } = req.body || {};
+app.post('/api/listings', requireAuth, (req, res, next) => {
+  const { title, category, price, condition, grade, emoji, desc, images } = req.body || {};
   if (!title || typeof title !== 'string' || !title.trim()) {
     return res.status(400).json({ error: 'Titel fehlt.' });
   }
   const state = readState();
-  const owner = state.users.find(u => u.username === req.username);
-  if (!owner) {
-    return res.status(401).json({ error: 'Nicht eingeloggt.' });
+  const owner = currentUser(req, state);
+  if (!owner) return res.status(401).json({ error: 'Nicht eingeloggt.' });
+  if (owner.admin === true) {
+    return res.status(403).json({ error: 'Das Admin-Konto gehört zu keiner Schule und kann keine Inserate aufgeben.' });
+  }
+  let imageUrls;
+  try {
+    imageUrls = saveImages(images);
+  } catch (error) {
+    return next(error);
   }
   const listing = {
     id: 'l' + crypto.randomBytes(8).toString('hex'),
@@ -263,6 +434,8 @@ app.post('/api/listings', requireAuth, (req, res) => {
     grade: String(grade || '').slice(0, 60),
     emoji: String(emoji || '📦').slice(0, 8),
     desc: String(desc || '').slice(0, 2000),
+    images: imageUrls,
+    school: owner.school,
     ownerUsername: owner.username,
     contact: `${owner.name}, ${owner.klasse}`,
     createdAt: Date.now(),
@@ -278,22 +451,34 @@ app.delete('/api/listings/:id', requireAuth, (req, res) => {
   if (!listing) {
     return res.status(404).json({ error: 'Inserat nicht gefunden.' });
   }
-  if (listing.ownerUsername !== req.username) {
+  const user = currentUser(req, state);
+  if (listing.ownerUsername !== req.username && user?.admin !== true) {
     return res.status(403).json({ error: 'Das ist nicht dein Inserat.' });
   }
   state.listings = state.listings.filter(l => l.id !== req.params.id);
   writeState(state);
+  deleteImages(listing.images);
   res.json({ ok: true });
 });
 
 // ---------- Nachrichten ----------
-// Jede Nachricht haengt an einem Inserat. "to" wird beim ersten Kontakt aus dem
-// Inserat-Besitzer abgeleitet, bei Antworten explizit mitgeschickt (der jeweils
-// andere Gespraechspartner in dem Thread).
+// Jede Nachricht haengt an einem Inserat. "read" gilt fuer den Empfaenger,
+// "hiddenFor" listet die Nutzer, die die Unterhaltung bei sich geloescht haben.
+function visibleMessages(state, username) {
+  return state.messages.filter(m =>
+    (m.from === username || m.to === username) && !(m.hiddenFor || []).includes(username));
+}
+
+function conversationMessages(state, username, listingId, other) {
+  return state.messages.filter(m => m.listingId === listingId &&
+    ((m.from === username && m.to === other) || (m.from === other && m.to === username)));
+}
+
 app.get('/api/messages', requireAuth, (req, res) => {
   const state = readState();
-  const mine = state.messages.filter(m => m.from === req.username || m.to === req.username);
-  res.json({ messages: mine });
+  res.json({
+    messages: visibleMessages(state, req.username).map(({ hiddenFor, ...m }) => ({ ...m, read: m.read === true })),
+  });
 });
 
 app.post('/api/messages', requireAuth, (req, res) => {
@@ -310,10 +495,13 @@ app.post('/api/messages', requireAuth, (req, res) => {
   if (recipientUsername === req.username) {
     return res.status(400).json({ error: 'Du kannst dir nicht selbst schreiben.' });
   }
-  const fromUser = state.users.find(u => u.username === req.username);
+  const fromUser = currentUser(req, state);
   const toUser = state.users.find(u => u.username === recipientUsername);
   if (!toUser) {
     return res.status(404).json({ error: 'Empfänger nicht gefunden.' });
+  }
+  if (fromUser.admin !== true && fromUser.school !== listing.school) {
+    return res.status(403).json({ error: 'Dieses Inserat gehört zu einer anderen Schule.' });
   }
   const message = {
     id: 'm' + crypto.randomBytes(8).toString('hex'),
@@ -324,6 +512,7 @@ app.post('/api/messages', requireAuth, (req, res) => {
     to: toUser.username,
     toName: `${toUser.name}, ${toUser.klasse}`,
     text: String(text).trim().slice(0, 2000),
+    read: false,
     createdAt: Date.now(),
   };
   state.messages.push(message);
@@ -331,12 +520,53 @@ app.post('/api/messages', requireAuth, (req, res) => {
   res.json({ message });
 });
 
-app.use('/api', (error, req, res, next) => {
-  if (!error.status || error.status >= 500) console.error(error);
-  res.status(error.status || 500).json({ error: 'Die Anfrage konnte nicht verarbeitet werden.' });
+function conversationRequest(req, res) {
+  const { listingId, other } = req.body || {};
+  if (typeof listingId !== 'string' || typeof other !== 'string') {
+    res.status(400).json({ error: 'Unterhaltung fehlt.' });
+    return null;
+  }
+  return { listingId, other };
+}
+
+app.post('/api/messages/read', requireAuth, (req, res) => {
+  const convo = conversationRequest(req, res);
+  if (!convo) return;
+  const state = readState();
+  let changed = false;
+  for (const m of conversationMessages(state, req.username, convo.listingId, convo.other)) {
+    if (m.to === req.username && m.read !== true) {
+      m.read = true;
+      changed = true;
+    }
+  }
+  if (changed) writeState(state);
+  res.json({ ok: true });
 });
 
-fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+app.post('/api/messages/hide', requireAuth, (req, res) => {
+  const convo = conversationRequest(req, res);
+  if (!convo) return;
+  const state = readState();
+  for (const m of conversationMessages(state, req.username, convo.listingId, convo.other)) {
+    m.hiddenFor = [...new Set([...(m.hiddenFor || []), req.username])];
+    if (m.to === req.username) m.read = true;
+  }
+  // Haben beide Seiten die Unterhaltung geloescht, wird sie endgueltig entfernt.
+  state.messages = state.messages.filter(m => !(m.hiddenFor || []).includes(m.from) || !(m.hiddenFor || []).includes(m.to));
+  writeState(state);
+  res.json({ ok: true });
+});
+
+app.use('/api', (error, req, res, next) => {
+  if (!error.status || error.status >= 500) console.error(error);
+  const message = error.expose ? error.message
+    : error.type === 'entity.too.large' ? 'Die Bilder sind zusammen zu groß.'
+    : 'Die Anfrage konnte nicht verarbeitet werden.';
+  res.status(error.status || 500).json({ error: message });
+});
+
+fs.mkdirSync(UPLOAD_DIR, { recursive: true, mode: 0o700 });
 const initialState = readState();
 if (process.env.ADMIN_PASSWORD && !initialState.users.some(u => u.admin === true)) {
   if (!validNewPassword(process.env.ADMIN_PASSWORD, 11)) {
@@ -352,8 +582,8 @@ if (process.env.ADMIN_PASSWORD && !initialState.users.some(u => u.admin === true
     admin: true,
     passwordHash: bcrypt.hashSync(process.env.ADMIN_PASSWORD, SALT_ROUNDS),
   });
-  writeState(initialState);
 }
+writeState(initialState);
 
 app.listen(PORT, () => {
   console.log(`Heftweise läuft auf http://localhost:${PORT}`);
