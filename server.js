@@ -507,17 +507,34 @@ app.post('/api/messages', requireAuth, (req, res) => {
   if (!listing) {
     return res.status(404).json({ error: 'Inserat nicht gefunden.' });
   }
-  const recipientUsername = to || listing.ownerUsername;
-  if (recipientUsername === req.username) {
-    return res.status(400).json({ error: 'Du kannst dir nicht selbst schreiben.' });
-  }
   const fromUser = currentUser(req, state);
+  if (!fromUser) return res.status(401).json({ error: 'Nicht eingeloggt.' });
+  // Erlaubt sind nur zwei Wege: an den Besitzer des Inserats schreiben, oder
+  // als Besitzer jemandem antworten, der zu diesem Inserat schon geschrieben hat.
+  let recipientUsername;
+  if (listing.ownerUsername !== fromUser.username) {
+    if (to !== undefined && to !== null && to !== listing.ownerUsername) {
+      return res.status(403).json({ error: 'Du kannst zu diesem Inserat nur dem Anbieter schreiben.' });
+    }
+    recipientUsername = listing.ownerUsername;
+  } else {
+    if (typeof to !== 'string' || !to) {
+      return res.status(400).json({ error: 'Du kannst dir nicht selbst schreiben.' });
+    }
+    const wroteFirst = state.messages.some(m => m.listingId === listing.id && m.from === to && m.to === fromUser.username);
+    if (!wroteFirst) {
+      return res.status(403).json({ error: 'Du kannst nur Personen antworten, die dir zu diesem Inserat geschrieben haben.' });
+    }
+    recipientUsername = to;
+  }
   const toUser = state.users.find(u => u.username === recipientUsername);
   if (!toUser) {
     return res.status(404).json({ error: 'Empfänger nicht gefunden.' });
   }
-  if (fromUser.admin !== true && fromUser.school !== listing.school) {
-    return res.status(403).json({ error: 'Dieses Inserat gehört zu einer anderen Schule.' });
+  // Nachrichten nur innerhalb der eigenen Schule. Das Admin-Konto gehoert zu
+  // keiner Schule und schreibt deshalb keine Nachrichten.
+  if (!fromUser.school || fromUser.school !== listing.school || toUser.school !== listing.school) {
+    return res.status(403).json({ error: 'Nachrichten sind nur innerhalb der eigenen Schule möglich.' });
   }
   const message = {
     id: 'm' + crypto.randomBytes(8).toString('hex'),

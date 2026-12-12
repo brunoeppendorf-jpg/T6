@@ -779,7 +779,8 @@ function renderGrid(){
 function openDetail(l){
   const modal = document.getElementById('detailModal');
   const isOwnListing = l.ownerUsername && l.ownerUsername === currentUser.username;
-  const canMessage = l.ownerUsername && !isOwnListing;
+  // Admins gehoeren zu keiner Schule und schreiben keine Nachrichten.
+  const canMessage = l.ownerUsername && !isOwnListing && !currentUser.admin;
   const images = l.images || [];
   modal.innerHTML = `
     <button class="close" onclick="document.getElementById('detailOverlay').classList.remove('show')">✕</button>
