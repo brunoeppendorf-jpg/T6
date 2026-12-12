@@ -118,6 +118,10 @@ header{display:flex;align-items:center;justify-content:space-between;gap:20px;fl
 .image-preview button{position:absolute;top:3px;right:3px;width:22px;height:22px;border-radius:50%;border:0;background:rgba(7,20,39,.72);color:#fff;font-size:.75rem;cursor:pointer;line-height:1}
 .image-add{width:78px;height:78px;border-radius:11px;border:2px dashed #b9c8dc;background:#f8fbff;color:#52647c;font-size:1.6rem;cursor:pointer;display:flex;align-items:center;justify-content:center}
 .image-add:hover{border-color:var(--blue);color:var(--blue)}
+.image-drop{width:100%;min-height:130px;border-radius:14px;border:2px dashed #b9c8dc;background:#f8fbff;color:#52647c;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-weight:800;font-size:.95rem;padding:16px;text-align:center}
+.image-drop .icon{font-size:2.2rem}
+.image-drop .sub{font-weight:600;font-size:.78rem;color:var(--muted)}
+.image-drop:hover,.image-previews.dragover .image-drop,.image-previews.dragover .image-add{border-color:var(--blue);color:var(--blue);background:#eef4ff}
 .toast.clickable{pointer-events:auto;cursor:pointer}
 .modal.wide{max-width:720px}
 .admin-block{border:1px solid #e1e8f1;border-radius:14px;padding:16px;margin-top:16px}
@@ -326,6 +330,10 @@ header{display:flex;align-items:center;justify-content:space-between;gap:20px;fl
     <h2>Neues Inserat</h2>
     <div class="tagline" style="margin-bottom:4px;">Sichtbar für alle Schüler:innen deiner Schule.</div>
 
+    <label for="fImages">Fotos (bis zu 4)</label>
+    <input type="file" id="fImages" accept="image/*" multiple hidden>
+    <div class="image-previews" id="imagePreviews"></div>
+
     <label for="fTitle">Titel</label>
     <input type="text" id="fTitle" placeholder="z. B. Geometrie-Set, kaum benutzt">
 
@@ -351,10 +359,6 @@ header{display:flex;align-items:center;justify-content:space-between;gap:20px;fl
 
     <label for="fDesc">Beschreibung</label>
     <textarea id="fDesc" placeholder="Ein paar Sätze zum Artikel…"></textarea>
-
-    <label for="fImages">Bilder (bis zu 4)</label>
-    <input type="file" id="fImages" accept="image/*" multiple hidden>
-    <div class="image-previews" id="imagePreviews"></div>
 
     <div class="actions">
       <button class="btn" id="submitListing">Inserat veröffentlichen</button>
@@ -1262,12 +1266,19 @@ function renderImagePreviews(){
     preview.querySelector('button').onclick = ()=>{ formImages.splice(index, 1); renderImagePreviews(); };
     container.appendChild(preview);
   });
-  if(formImages.length < MAX_IMAGES){
+  if(formImages.length === 0){
+    const drop = document.createElement('button');
+    drop.type = 'button';
+    drop.className = 'image-drop';
+    drop.innerHTML = '<span class="icon">📷</span>Fotos hinzufügen<span class="sub">Antippen, um ein Foto aufzunehmen oder auszuwählen – oder Bilder hierher ziehen</span>';
+    drop.onclick = ()=> document.getElementById('fImages').click();
+    container.appendChild(drop);
+  }else if(formImages.length < MAX_IMAGES){
     const add = document.createElement('button');
     add.type = 'button';
     add.className = 'image-add';
     add.textContent = '+';
-    add.setAttribute('aria-label', 'Bild hinzufügen');
+    add.setAttribute('aria-label', 'Weiteres Bild hinzufügen');
     add.onclick = ()=> document.getElementById('fImages').click();
     container.appendChild(add);
   }
@@ -1295,9 +1306,8 @@ function resizeImage(file){
   });
 }
 
-document.getElementById('fImages').onchange = async event =>{
-  const files = [...event.target.files].filter(f => f.type.startsWith('image/'));
-  event.target.value = '';
+async function addImageFiles(fileList){
+  const files = [...fileList].filter(f => f.type.startsWith('image/'));
   const free = MAX_IMAGES - formImages.length;
   if(files.length > free) showToast(`Es sind höchstens ${MAX_IMAGES} Bilder möglich.`);
   for(const file of files.slice(0, free)){
@@ -1305,7 +1315,22 @@ document.getElementById('fImages').onchange = async event =>{
     catch(e){ showToast(e.message); }
   }
   renderImagePreviews();
+}
+
+document.getElementById('fImages').onchange = event =>{
+  const files = [...event.target.files];
+  event.target.value = '';
+  addImageFiles(files);
 };
+
+const imagePreviews = document.getElementById('imagePreviews');
+imagePreviews.addEventListener('dragover', e => { e.preventDefault(); imagePreviews.classList.add('dragover'); });
+imagePreviews.addEventListener('dragleave', ()=> imagePreviews.classList.remove('dragover'));
+imagePreviews.addEventListener('drop', e => {
+  e.preventDefault();
+  imagePreviews.classList.remove('dragover');
+  addImageFiles(e.dataTransfer.files);
+});
 
 function resetForm(){
   formImages = [];
