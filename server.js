@@ -121,10 +121,6 @@ app.use('/api', (req, res, next) => {
 app.use('/api/listings', express.json({ limit: '12mb' }));
 app.use(express.json({ limit: '2mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
-app.use('/uploads', (req, res, next) => {
-  res.set('X-Content-Type-Options', 'nosniff');
-  next();
-}, express.static(UPLOAD_DIR, { fallthrough: false, maxAge: '7d', index: false }));
 
 // ---------- Sessions (einfaches Token-System, nur im Arbeitsspeicher) ----------
 // token -> { username, expiresAt }. Eine Anmeldung gilt hoechstens 7 Tage,
@@ -342,11 +338,29 @@ function requireAdmin(req, res, next) {
   next();
 }
 
+// Bilder werden per <img> geladen, das keinen Authorization-Header mitschickt.
+// Deshalb steht dasselbe Sitzungs-Token zusaetzlich in einem HttpOnly-Cookie,
+// das nur fuer /uploads gilt und von JavaScript nicht gelesen werden kann.
+const IMAGE_COOKIE = 'ss_images';
+
+function imageCookieOptions(req) {
+  return { httpOnly: true, sameSite: 'strict', path: '/uploads', secure: req.secure };
+}
+
 function startSession(res, user, state) {
   const token = makeToken();
   const expiresAt = Date.now() + SESSION_LIFETIME;
   sessions.set(token, { username: user.username, expiresAt });
+  res.cookie(IMAGE_COOKIE, token, { ...imageCookieOptions(res.req), maxAge: SESSION_LIFETIME });
   res.json({ user: publicUser(user, state), token, expiresAt });
+}
+
+function cookieValue(req, name) {
+  for (const part of (req.headers.cookie || '').split(';')) {
+    const index = part.indexOf('=');
+    if (index > 0 && part.slice(0, index).trim() === name) return part.slice(index + 1).trim();
+  }
+  return null;
 }
 
 // Entfernt ein Konto mit allem, was dazugehoert: Inserate (mit Bildern),
@@ -823,6 +837,7 @@ app.delete('/api/account', requireAuth, async (req, res, next) => {
     const images = removeAccount(state, user.username);
     writeState(state);
     deleteImages(images);
+    res.clearCookie(IMAGE_COOKIE, imageCookieOptions(req));
     res.json({ ok: true });
   } catch (error) {
     next(error);
@@ -844,7 +859,33 @@ app.delete('/api/admin/users/:username', requireAuth, requireAdmin, (req, res) =
 app.post('/api/logout', requireAuth, (req, res) => {
   const auth = req.headers.authorization || '';
   sessions.delete(auth.slice(7));
+  res.clearCookie(IMAGE_COOKIE, imageCookieOptions(req));
   res.json({ ok: true });
+});
+
+// ---------- Bilder ausliefern ----------
+// Nur fuer angemeldete Mitglieder der Schule, zu der das Inserat gehoert (und
+// fuer Admins). Allen anderen antwortet der Server mit 404, damit nicht einmal
+// erkennbar ist, ob es das Bild gibt.
+app.get('/uploads/:file', (req, res) => {
+  res.set('Cache-Control', 'private, no-cache');
+  res.set('X-Content-Type-Options', 'nosniff');
+  const notFound = () => res.status(404).type('text/plain').send('Nicht gefunden.');
+  const session = sessionFor(cookieValue(req, IMAGE_COOKIE));
+  const file = imageFile(req.params.file);
+  if (!session || !file || path.basename(file) !== req.params.file) return notFound();
+  const state = readState();
+  const viewer = state.users.find(u => u.username === session.username);
+  const url = '/uploads/' + req.params.file;
+  const listing = state.listings.find(l => (l.images || []).includes(url));
+  if (!viewer || !listing) return notFound();
+  const owner = state.users.find(u => u.username === listing.ownerUsername);
+  const allowed = viewer.admin === true ||
+    (viewer.status === 'active' && viewer.school === listing.school && owner?.status !== 'blocked');
+  if (!allowed) return notFound();
+  res.sendFile(file, { dotfiles: 'deny' }, error => {
+    if (error && !res.headersSent) notFound();
+  });
 });
 
 // Prueft ein Limit im gleitenden Zeitfenster und vermerkt die neue Aktion.
