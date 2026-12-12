@@ -5,6 +5,7 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const { rateLimit } = require('express-rate-limit');
+const helmet = require('helmet');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -83,6 +84,34 @@ const limitAccessAttempts = rateLimit({
   skipSuccessfulRequests: true,
   message: { error: 'Zu viele Anmeldeversuche. Bitte später erneut versuchen.' },
 });
+
+// Sicherheits-Header. Die Content-Security-Policy erlaubt nur Skripte, Styles,
+// Schriften und Bilder vom eigenen Server; Inline-Skripte sind verboten.
+app.use(helmet({
+  contentSecurityPolicy: {
+    useDefaults: false,
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'"],
+      scriptSrcAttr: ["'none'"],
+      styleSrc: ["'self'"],
+      // data: fuer das Lupen-Symbol im CSS und die Bildvorschau, blob: fuer
+      // das Verkleinern von Fotos im Browser.
+      imgSrc: ["'self'", 'data:', 'blob:'],
+      fontSrc: ["'self'"],
+      connectSrc: ["'self'"],
+      objectSrc: ["'none'"],
+      baseUri: ["'self'"],
+      formAction: ["'self'"],
+      frameAncestors: ["'none'"],
+      // Kein upgrade-insecure-requests: im Schulnetz laeuft die Seite oft ohne HTTPS.
+    },
+  },
+  // Browser beachten HSTS nur bei HTTPS-Aufrufen; ohne includeSubDomains, damit
+  // andere Subdomains der Schul-Domain nicht betroffen sind.
+  strictTransportSecurity: { maxAge: 180 * 24 * 60 * 60, includeSubDomains: false },
+}));
+app.disable('x-powered-by');
 
 app.use('/api', (req, res, next) => {
   res.set('Cache-Control', 'no-store');
