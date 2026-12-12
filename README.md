@@ -1,160 +1,160 @@
 # SchoolSupply – Server für die Schulsachen-Börse
 
-Kleiner selbst gehosteter Server für die Schulsachen-Börse. Kein Cloud-Dienst, keine
-Abhängigkeit von Claude – läuft komplett auf eurem eigenen Server.
+Kleiner selbst gehosteter Server für eine Schulsachen-Börse mehrerer Schulen.
+Kein Cloud-Dienst, keine externen Abhängigkeiten zur Laufzeit (auch keine
+Google Fonts oder CDNs) – alles läuft auf eurem eigenen Server.
+
+Eine Schritt-für-Schritt-Anleitung für einen eigenen Server mit Domain,
+**HTTPS über Caddy** und **täglichen Backups** steht in [HOSTING.md](HOSTING.md).
 
 ## Was du brauchst
 
-- Einen Server/Rechner mit **Node.js** (Version 18 oder neuer). Prüfen mit:
-  ```
-  node -v
-  ```
-  Falls nicht installiert: https://nodejs.org (LTS-Version reicht).
+- Einen Server/Rechner mit **Node.js 18 oder neuer** (empfohlen: 22). Prüfen mit
+  `node -v`. Falls nicht installiert: https://nodejs.org (LTS-Version).
 
-## Installation
-
-1. Diesen Ordner (`schoolsupply`) auf den Server kopieren.
-2. Im Ordner ausführen:
-   ```
-   npm install
-   ```
-3. Server starten:
-   ```
-   npm start
-   ```
-4. Im Browser öffnen: `http://<Server-Adresse>:3000`
-
-Konten, Inserate und Nachrichten werden standardmäßig in `data/state.json`
-gespeichert. Nach einem Serverneustart können sich alle mit ihrem bestehenden
-Konto erneut anmelden.
-
-Wenn das Hosting bei einem Update oder Neustart das Dateisystem ersetzt, muss
-`DATA_DIR` auf ein dauerhaftes, beschreibbares Verzeichnis zeigen, zum Beispiel:
+## Installation und erster Start
 
 ```bash
-DATA_DIR=/var/lib/schoolsupply npm start
+npm ci --omit=dev
 ```
 
-Beim Umstieg den bisherigen Server stoppen und die vorhandene `data/state.json`
-als `state.json` in das neue Verzeichnis kopieren, bevor der neue Server startet.
-Das Verzeichnis ist für einen einzelnen Serverprozess vorgesehen.
-
-## Schulzugang und Admin-Konto einrichten
-
-Beim ersten Start mit dieser Version ein eigenes Admin-Passwort mit mindestens
-11 Zeichen über die Umgebungsvariable `ADMIN_PASSWORD` setzen. In Bash lässt
-es sich eingeben, ohne es in die Shell-Historie zu schreiben.
+Beim **ersten Start** legt der Server das erste Admin-Konto an. Dafür
+Nutzernamen, Anzeigenamen und ein Passwort mit mindestens 11 Zeichen angeben.
+So landet das Passwort nicht in der Shell-Historie:
 
 ```bash
-read -rsp 'Admin-Passwort: ' SCHOOLSUPPLY_ADMIN_SECRET
-echo
-ADMIN_PASSWORD="$SCHOOLSUPPLY_ADMIN_SECRET" npm start
+read -rsp 'Admin-Passwort: ' SCHOOLSUPPLY_ADMIN_SECRET; echo
+ADMIN_USERNAME=dein-name ADMIN_NAME="Dein Name" \
+  ADMIN_PASSWORD="$SCHOOLSUPPLY_ADMIN_SECRET" npm start
 unset SCHOOLSUPPLY_ADMIN_SECRET
 ```
 
-Der Server legt einmalig das Admin-Konto **Bruno Eppendorf** mit dem Nutzernamen
-`bruno-eppendorf` an. Ist dieser Nutzername schon belegt, beim ersten Start
-zusätzlich `ADMIN_USERNAME` auf einen freien Nutzernamen setzen. Danach genügt
-`npm start` mit demselben Datenverzeichnis. Bei einem Hosting-Anbieter kann das
-Startpasswort über dessen Einstellungen für Umgebungsvariablen gesetzt und nach
-der Einrichtung wieder entfernt werden.
+Danach genügt `npm start`. Die drei `ADMIN_*`-Variablen wirken nur, solange es
+noch gar kein Admin-Konto gibt; bestehende Admins bleiben unverändert. Weitere
+Admins legt ein Admin in der Verwaltung an.
 
-Auf der Startseite **Admin-Login** öffnen und sich mit dem Admin-Konto anmelden.
-Oben erscheint dann **Verwaltung**. Dort kann Bruno:
+Im Browser öffnen: `http://<Server-Adresse>:3000`
 
-- **Schulen anlegen** (Name + Schulpasswort mit mindestens acht Zeichen). Eine
-  Schule erscheint in der Schulauswahl der Anmeldung, sobald sie ein
-  Schulpasswort hat.
-- **Das Schulpasswort jeder Schule einzeln ändern.** Die Änderung gilt für
-  künftige Anmeldungen und Registrierungen; bereits angemeldete Mitglieder
-  bleiben angemeldet.
-- **Schülerpasswörter zurücksetzen.** Die Konten lassen sich nach Schule filtern
-  und durchsuchen. Das neue Passwort separat an die Person weitergeben;
-  bestehende Sitzungen dieses Kontos werden beendet.
-- Als Admin alle Inserate aller Schulen sehen und bei Bedarf löschen.
+## Daten
 
-Mitglieder wählen bei der Anmeldung zuerst ihre Schule, geben das Schulpasswort
-ein und melden sich erst danach mit ihrem persönlichen Konto an oder
-registrieren sich. Jedes Konto gehört zu genau einer Schule und sieht nur die
-Inserate dieser Schule.
+Alles liegt im Datenverzeichnis (Standard `data/`, besser per `DATA_DIR` ein
+dauerhaftes Verzeichnis wie `/var/lib/schoolsupply`):
 
-Beim Update von der Ein-Schul-Version werden alle bestehenden Konten, Inserate
-und das bisherige Schulpasswort automatisch der **Sportschule Halle** zugeordnet.
+- `state.json` – Schulen, Konten, Inserate, Nachrichten, Meldungen
+- `uploads/` – Fotos der Inserate
 
-## Bilder und Nachrichten
+Ältere Datenstände werden beim Start automatisch ergänzt (z. B. neue Felder für
+Freischaltung, Spam-Limits oder Speicherfristen); dabei geht nichts verloren.
+Das Verzeichnis ist für **einen** Serverprozess gedacht.
 
-- Zu jedem Inserat können bis zu vier Bilder hochgeladen werden. Der Browser
-  verkleinert sie vorher; gespeichert werden sie unter `DATA_DIR/uploads` und
-  beim Löschen des Inserats mit entfernt. Die Bilder sind über ihre zufällige
-  Adresse ohne Anmeldung abrufbar – bitte keine Fotos von Personen hochladen.
-- Bei einer neuen Nachricht erscheint eine Mitteilung, die per Klick direkt die
-  Unterhaltung öffnet. Der Zähler oben zeigt nur ungelesene Nachrichten; beim
-  Öffnen einer Unterhaltung gilt sie als gelesen.
-- Unterhaltungen lassen sich löschen. Sie verschwinden nur beim eigenen Konto;
-  haben beide Seiten gelöscht, wird die Unterhaltung vom Server entfernt.
+## So funktioniert die Anmeldung
 
-## Dauerhaft laufen lassen
+1. Schule auswählen und das **Schulpasswort** eingeben.
+2. Erst danach mit dem eigenen Konto anmelden oder ein neues Profil anlegen.
+3. **Neue Konten muss ein Admin freischalten**, bevor sie sich anmelden können.
 
-Node-Prozesse laufen nicht automatisch weiter, wenn du das Terminal schließt. Zwei
-gängige Optionen:
+Bei der Registrierung werden nur **Vorname** (ein Wort) und **Klasse** abgefragt.
+Andere Mitglieder sehen nur diese beiden Angaben, nie den Nutzernamen.
+Nutzernamen dürfen nur `a–z`, Ziffern, Punkt, Bindestrich und Unterstrich
+enthalten (3–30 Zeichen).
 
-**Mit PM2** (einfach, empfohlen für den Einstieg):
-```
-npm install -g pm2
-pm2 start server.js --name schoolsupply
-pm2 save
-pm2 startup
-```
+Eine Anmeldung gilt **7 Tage** (und endet bei einem Server-Neustart).
 
-**Mit systemd** (falls ihr einen Linux-Server verwaltet): eine kleine `.service`-Datei
-einrichten, die `node server.js` im Hintergrund startet und bei einem Serverneustart
-automatisch mitstartet. Sag Bescheid, falls du dabei Hilfe brauchst.
+## Verwaltung für Admins
+
+Auf der Startseite **Admin-Login**, danach oben **Verwaltung**:
+
+- **Meldungen** bearbeiten: gemeldete Inserate löschen, Konten sperren, Meldungen
+  als erledigt markieren.
+- **Admins** anlegen und entfernen, eigenes Passwort ändern.
+- **Schulen** anlegen und das Schulpasswort jeder Schule einzeln ändern.
+- **Neue Konten freischalten** oder ablehnen.
+- **Schülerkonten** suchen, Passwort zurücksetzen, sperren/entsperren, löschen.
+
+Admins gehören zu keiner Schule: Sie sehen alle Inserate, schreiben aber keine
+Nachrichten und geben keine Inserate auf.
+
+## Für Mitglieder
+
+- Inserate mit bis zu 4 Fotos (werden im Browser verkleinert).
+- Nachrichten nur an den Anbieter eines Inserats oder als Antwort an jemanden,
+  der einem geschrieben hat – und nur innerhalb der eigenen Schule.
+- **Melden** von Inseraten und Gesprächspartnern.
+- **Konto löschen** unter „Mein Profil“ (mit Passwort). Dabei werden Inserate,
+  Fotos und Nachrichten sofort gelöscht.
+
+## Schutz und Grenzen
+
+| Was | Grenze |
+|---|---|
+| Registrierungen | 5 pro Stunde und IP-Adresse |
+| Falsche Anmeldeversuche | 20 pro 15 Minuten und IP-Adresse |
+| Neue Inserate | 10 pro Tag und Konto |
+| Aktive Inserate | 30 pro Konto |
+| Nachrichten | 60 pro Stunde und Konto |
+| Meldungen | 20 pro Tag und Konto |
+| Fotos | 4 pro Inserat, je 2 MB; 40 MB pro Konto (`USER_IMAGE_LIMIT_MB`), 2 GB insgesamt (`IMAGE_STORAGE_LIMIT_MB`) |
+
+- **Fotos** sind nur für angemeldete Mitglieder der Schule des Inserats (und für
+  Admins) abrufbar. Dafür setzt der Login ein HttpOnly-Cookie, das nur für
+  `/uploads` gilt.
+- **Sicherheits-Header** über `helmet`, mit einer strikten
+  Content-Security-Policy: Skripte, Styles, Schriften und Bilder kommen nur vom
+  eigenen Server, Inline-Skripte sind verboten.
+- **Passwörter** werden nur als bcrypt-Hash gespeichert und verlassen den Server nie.
+
+## Speicherfristen (automatisches Aufräumen)
+
+Beim Start und danach alle 6 Stunden löscht der Server:
+
+| Was | Nach | Variable |
+|---|---|---|
+| Inserate (mit Fotos) | 90 Tagen | `LISTING_RETENTION_DAYS` |
+| Nachrichten | 180 Tagen | `MESSAGE_RETENTION_DAYS` |
+| Konten ohne Anmeldung | 365 Tagen | `INACTIVE_ACCOUNT_DAYS` |
+| Nie freigeschaltete Konten | 30 Tagen | `PENDING_ACCOUNT_DAYS` |
+| Erledigte Meldungen | 90 Tagen | `RESOLVED_REPORT_DAYS` |
+
+Außerdem werden Fotos entfernt, die zu keinem Inserat mehr gehören. Admin-Konten
+werden nie automatisch gelöscht. Bei Konten von vor dieser Version zählt die
+Inaktivität ab dem ersten Start der neuen Version.
+
+## Alle Umgebungsvariablen
+
+| Variable | Bedeutung |
+|---|---|
+| `PORT` | Port (Standard 3000) |
+| `DATA_DIR` | Datenverzeichnis (Standard `./data`) |
+| `TRUST_PROXY` | Anzahl der Reverse Proxys davor, z. B. `1` hinter Caddy (siehe unten) |
+| `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `ADMIN_NAME` | erstes Admin-Konto (nur wenn es noch keinen Admin gibt) |
+| `USER_IMAGE_LIMIT_MB`, `IMAGE_STORAGE_LIMIT_MB` | Bildspeicher-Grenzen |
+| `LISTING_RETENTION_DAYS`, `MESSAGE_RETENTION_DAYS`, `INACTIVE_ACCOUNT_DAYS`, `PENDING_ACCOUNT_DAYS`, `RESOLVED_REPORT_DAYS` | Speicherfristen |
 
 ## Hinter einem Reverse Proxy betreiben
 
-Läuft die App hinter einem Reverse Proxy (z. B. Caddy oder nginx auf demselben
-Server) oder bei einer Hosting-Plattform wie Railway oder Render, muss
-`TRUST_PROXY` gesetzt werden:
+Läuft die App hinter Caddy, nginx oder einer Hosting-Plattform, `TRUST_PROXY=1`
+setzen. Ohne diese Einstellung sieht der Server bei allen Anfragen nur die
+Adresse des Proxys, und die Sperre gegen zu viele Anmeldeversuche trifft alle
+Nutzer:innen gemeinsam. Läuft die App **ohne** Proxy direkt auf Port 3000,
+`TRUST_PROXY` **nicht** setzen, sonst ließe sich die Sperre mit einer
+vorgetäuschten Absenderadresse umgehen.
 
-```bash
-TRUST_PROXY=1 DATA_DIR=/var/lib/schoolsupply npm start
-```
+## Dauerhaft betreiben
 
-Die Zahl gibt an, wie viele Proxys vor der App stehen; bei einem einzelnen
-Caddy oder nginx ist das `1`. Ohne diese Einstellung sieht der Server bei allen
-Anfragen nur die Adresse des Proxys, und der Schutz gegen zu viele
-Anmeldeversuche sperrt dann alle Nutzer:innen gemeinsam. Ohne Proxy (App direkt
-über Port 3000 erreichbar) `TRUST_PROXY` nicht setzen, sonst könnte jemand eine
-falsche Absenderadresse vortäuschen und die Sperre umgehen.
-
-## Erreichbarkeit im Schulnetz / von außen
-
-- **Nur im Schulnetz erreichbar:** reicht meist schon die interne IP-Adresse des
-  Servers + Port 3000, z. B. `http://192.168.1.50:3000`.
-- **Über eine echte Domain / von außen erreichbar:** dafür würde man normalerweise
-  einen Reverse Proxy (z. B. nginx) davorsetzen, der Port 3000 nach außen z. B. als
-  `https://schulsachen.eure-schule.de` bereitstellt. Das ist ein zusätzlicher
-  Konfigurationsschritt auf dem Server – sag Bescheid, falls ihr das wollt, dann bauen
-  wir das mit ein.
+Siehe [HOSTING.md](HOSTING.md): eigener Server, PM2, HTTPS mit Caddy,
+Firewall, tägliche Backups und Updates.
 
 ## Wichtig zu wissen
 
-- **Passwörter werden gehasht gespeichert** (bcrypt, 12 Salt-Runden). Im Klartext
-  landet ein Passwort nie in `data/state.json` – auch nicht kurzzeitig. Der
-  Passwort-Hash verlässt den Server außerdem nie: die API liefert an den Browser
-  immer nur Name, Klasse und Nutzername zurück.
-- **Sitzungen** bleiben im Arbeitsspeicher. Nach einem Serverneustart meldet
-  man sich erneut an. Der Browser merkt sich den zuletzt verwendeten Nutzernamen.
-- **Keine Verschlüsselung/HTTPS von Haus aus.** Läuft die Seite nur im Schulnetz, ist
-  das Restrisiko überschaubar. Soll sie von außen erreichbar sein, gehört unbedingt
-  ein Reverse Proxy mit HTTPS (z. B. via Let's Encrypt) davor – sonst reisen auch
-  gehashte Passwörter unverschlüsselt durchs Netz.
-- **Einfache Speicherung.** Alle Daten liegen in einer einzelnen JSON-Datei – für eine
-  Schule/Klasse ausreichend, aber kein Ersatz für eine echte Datenbank bei sehr vielen
+- **HTTPS:** Von außen erreichbar nur mit HTTPS (z. B. Caddy, siehe HOSTING.md).
+  Im reinen Schulnetz geht es zur Not auch ohne.
+- **Einfache Speicherung:** Alle Daten liegen in einer JSON-Datei – für einige
+  Schulen ausreichend, aber kein Ersatz für eine Datenbank bei sehr vielen
   gleichzeitigen Nutzer:innen.
-- **Datenschutz-Check vor dem Live-Betrieb:** Da hier Namen, Klassen und Passwörter von
-  (teils minderjährigen) Schüler:innen verarbeitet werden, würde ich das vor dem
-  echten Einsatz kurz mit der Schulleitung / dem oder der Datenschutzbeauftragten der
-  Schule absprechen – insbesondere Informationspflichten (Datenschutzerklärung) und ob
-  bei jüngeren Schüler:innen eine Einwilligung der Erziehungsberechtigten nötig ist.
-  Das kann dieses Projekt technisch nicht für euch entscheiden.
+- **Schrift:** Inter (SIL Open Font License, siehe `public/fonts/Inter-LICENSE.txt`).
+- **Datenschutz-Check vor dem Live-Betrieb:** Hier werden Vornamen, Klassen,
+  Nachrichten und Fotos von teils minderjährigen Schüler:innen verarbeitet. Vor
+  dem echten Einsatz mit der Schulleitung bzw. dem oder der
+  Datenschutzbeauftragten klären: Datenschutzerklärung, Impressum,
+  Auftragsverarbeitungsvertrag mit dem Hoster und ob bei jüngeren
+  Schüler:innen eine Einwilligung der Erziehungsberechtigten nötig ist.
