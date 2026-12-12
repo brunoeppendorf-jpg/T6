@@ -110,6 +110,7 @@ header{display:flex;align-items:center;justify-content:space-between;gap:20px;fl
 .field-error.ok{color:var(--green);font-weight:700}
 /* Hilfsklassen statt Inline-Styles (wegen der Content-Security-Policy) */
 .start-hidden{display:none}
+#unreadBadge.start-hidden{display:none} /* ID-Regel oben setzt sonst inline-flex */
 .auth-badge{display:inline-block;margin:8px 0 18px}
 .header-actions{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
 .strong{font-weight:700}
