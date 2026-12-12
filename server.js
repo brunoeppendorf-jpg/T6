@@ -1,4 +1,4 @@
-// Heftweise – Server fuer die SchoolSupply Schulsachen-Boerse
+// SchoolSupply – Server fuer die Schulsachen-Boerse
 // Nutzer- und Schulpasswoerter werden ausschliesslich gehasht gespeichert (bcrypt).
 // Passwort-Hashes verlassen den Server nie - der Client bekommt nur Name/Klasse/Nutzername/Schule.
 
@@ -737,5 +737,5 @@ if (process.env.ADMIN_PASSWORD && !initialState.users.some(u => u.admin === true
 writeState(initialState);
 
 app.listen(PORT, () => {
-  console.log(`Heftweise läuft auf http://localhost:${PORT}`);
+  console.log(`SchoolSupply läuft auf http://localhost:${PORT}`);
 });

@@ -1,4 +1,4 @@
-# Heftweise – Server für die Sportschule Halle
+# SchoolSupply – Server für die Schulsachen-Börse
 
 Kleiner selbst gehosteter Server für die Schulsachen-Börse. Kein Cloud-Dienst, keine
 Abhängigkeit von Claude – läuft komplett auf eurem eigenen Server.
@@ -13,7 +13,7 @@ Abhängigkeit von Claude – läuft komplett auf eurem eigenen Server.
 
 ## Installation
 
-1. Diesen Ordner (`heftweise-server`) auf den Server kopieren.
+1. Diesen Ordner (`schoolsupply`) auf den Server kopieren.
 2. Im Ordner ausführen:
    ```
    npm install
@@ -101,7 +101,7 @@ gängige Optionen:
 **Mit PM2** (einfach, empfohlen für den Einstieg):
 ```
 npm install -g pm2
-pm2 start server.js --name heftweise
+pm2 start server.js --name schoolsupply
 pm2 save
 pm2 startup
 ```

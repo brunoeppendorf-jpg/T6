@@ -415,7 +415,6 @@ let listings = [];
 let currentUser = null;
 let schoolTicket = null;
 let authToken = null;
-const TOKEN_KEY = 'heftweise_token';
 const USERNAME_PATTERN = /^[a-z0-9._-]{3,30}$/i;
 let activeCategory = 'all';
 let selectedEmoji = EMOJI_CHOICES[0];
@@ -527,8 +526,14 @@ async function deleteListing(id){
   }
 }
 
-const LAST_USERNAME_KEY = 'heftweise_last_username';
+const LAST_USERNAME_KEY = 'schoolsupply_last_username';
 function prefillLastUsername(){
+  // Uebernimmt den unter dem alten Namen „Heftweise“ gespeicherten Nutzernamen.
+  const legacy = localStorage.getItem('heftweise_last_username');
+  if(legacy !== null){
+    if(localStorage.getItem(LAST_USERNAME_KEY) === null) localStorage.setItem(LAST_USERNAME_KEY, legacy);
+    localStorage.removeItem('heftweise_last_username');
+  }
   const last = localStorage.getItem(LAST_USERNAME_KEY);
   if(last){ document.getElementById('lUsername').value = last; }
 }
