@@ -115,6 +115,7 @@ header{display:flex;align-items:center;justify-content:space-between;gap:20px;fl
 .auth-card .actions{margin-top:14px}
 .auth-card .actions .btn{width:100%;padding:13px}
 .field-error{color:#dc2626;font-size:.82rem;margin-top:7px;min-height:1em}
+.field-error.ok{color:var(--green);font-weight:700}
 .auth-hint{font-size:.76rem;color:#7b8798;margin-top:22px;line-height:1.55}
 .profile-btn{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px;border:1px solid #e1e8f1;border-radius:13px;margin-bottom:9px;cursor:pointer;background:#fff;transition:.15s ease}
 .profile-btn:hover{border-color:#a9c5f5;background:#f9fbff}
@@ -318,6 +319,12 @@ header{display:flex;align-items:center;justify-content:space-between;gap:20px;fl
         <div class="actions"><button class="btn">Schule anlegen</button></div>
         <p class="admin-status" role="status"></p>
       </form>
+    </div>
+
+    <div class="admin-block">
+      <h3>Neue Konten freischalten</h3>
+      <div class="tagline">Neu registrierte Konten können sich erst anmelden, wenn du sie freischaltest.</div>
+      <div id="adminPending"></div>
     </div>
 
     <div class="admin-block">
@@ -633,6 +640,7 @@ document.getElementById('doLogin').onclick = async ()=>{
   const password = document.getElementById('lPassword').value;
   const errEl = document.getElementById('loginError');
   errEl.textContent = '';
+  errEl.classList.remove('ok');
   if(!username || !password){
     errEl.textContent = 'Bitte Nutzername und Passwort angeben.';
     return;
@@ -671,11 +679,13 @@ document.getElementById('doRegister').onclick = async ()=>{
   }
   try{
     const data = await authRequest('register', {username, password, name, klasse, schoolTicket});
-    currentUser = data.user;
-    authToken = data.token;
     localStorage.setItem(LAST_USERNAME_KEY, username);
-    document.getElementById('rPassword').value = '';
-    enterApp();
+    ['rName','rKlasse','rUsername','rPassword'].forEach(id => { document.getElementById(id).value = ''; });
+    document.getElementById('lUsername').value = username;
+    switchAuthTab('login');
+    const loginMsg = document.getElementById('loginError');
+    loginMsg.textContent = data.message;
+    loginMsg.classList.add('ok');
   }catch(e){
     errEl.textContent = e.message;
   }
@@ -887,10 +897,50 @@ async function loadAdmin(){
   try{
     adminData = await adminRequest('GET', 'overview');
     renderAdminSchools();
+    renderAdminPending();
     renderAdminUsers();
   }catch(e){
     document.getElementById('adminSchools').textContent = e.message;
   }
+}
+
+function renderAdminPending(){
+  const container = document.getElementById('adminPending');
+  container.replaceChildren();
+  const pending = adminData.users.filter(u => u.status === 'pending');
+  if(!pending.length){
+    container.innerHTML = '<div class="tagline">Keine Konten warten auf Freischaltung.</div>';
+    return;
+  }
+  pending.forEach(user => {
+    const row = document.createElement('div');
+    row.className = 'admin-row';
+    row.innerHTML = `
+      <div>
+        <div class="name">${escapeHtml(user.name)} <span class="klasse">(${escapeHtml(user.klasse)})</span></div>
+        <div class="klasse">${escapeHtml(user.username)} · ${escapeHtml(user.schoolName || '')}</div>
+      </div>
+      <div class="actions">
+        <button class="btn small" data-action="approve">Freischalten</button>
+        <button class="btn small secondary" data-action="reject">Ablehnen</button>
+      </div>`;
+    row.querySelectorAll('button').forEach(button => {
+      button.onclick = async ()=>{
+        const action = button.dataset.action;
+        if(action === 'reject' && !confirm(`Konto „${user.username}“ ablehnen und löschen?`)) return;
+        button.disabled = true;
+        try{
+          await adminRequest('POST', 'users/' + encodeURIComponent(user.username) + '/' + action);
+          showToast(action === 'approve' ? 'Konto freigeschaltet.' : 'Konto abgelehnt.');
+          await loadAdmin();
+        }catch(e){
+          showToast(e.message);
+          button.disabled = false;
+        }
+      };
+    });
+    container.appendChild(row);
+  });
 }
 
 function renderAdminSchools(){
@@ -955,7 +1005,8 @@ function renderAdminUsers(){
     row.className = 'admin-row';
     row.innerHTML = `
       <div>
-        <div class="name">${escapeHtml(user.name)} <span class="klasse">(${escapeHtml(user.klasse)})</span></div>
+        <div class="name">${escapeHtml(user.name)} <span class="klasse">(${escapeHtml(user.klasse)})</span>${
+          user.status === 'pending' ? '<span class="pill warn">wartet</span>' : ''}</div>
         <div class="klasse">${escapeHtml(user.username)} · ${escapeHtml(user.schoolName || '')}</div>
       </div>
       <form>

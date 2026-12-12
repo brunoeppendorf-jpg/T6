@@ -38,6 +38,12 @@ const IMAGE_TYPES = {
   'image/webp': { ext: 'webp', magic: [0x52, 0x49, 0x46, 0x46] },
 };
 const schoolTicketKey = crypto.randomBytes(32);
+// Hoechstens 5 Registrierungen pro Stunde und IP-Adresse (auch erfolgreiche zaehlen).
+const limitRegistrations = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 5,
+  message: { error: 'Zu viele Registrierungen von diesem Gerät. Bitte in einer Stunde erneut versuchen.' },
+});
 const limitAccessAttempts = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 20,
@@ -99,6 +105,8 @@ function readState() {
     delete state.schoolPasswordHash;
   }
   for (const user of state.users) {
+    // Konten von vor der Freischaltungs-Pflicht gelten als freigeschaltet.
+    user.status ??= 'active';
     if (user.admin !== true && !user.school) user.school = DEFAULT_SCHOOL.id;
   }
   for (const listing of state.listings) {
@@ -134,6 +142,7 @@ function publicUser(user, state) {
     admin: user.admin === true,
     school: user.school || null,
     schoolName: school ? school.name : null,
+    status: user.status,
   };
 }
 
@@ -221,7 +230,7 @@ app.post('/api/school/access', limitAccessAttempts, async (req, res, next) => {
   }
 });
 
-app.post('/api/register', limitAccessAttempts, async (req, res, next) => {
+app.post('/api/register', limitRegistrations, limitAccessAttempts, async (req, res, next) => {
   const { username, password, name, klasse, schoolTicket } = req.body || {};
   if (![username, name, klasse].every(value => typeof value === 'string' && value === value.trim() && value.length && value.length <= 60)) {
     return res.status(400).json({ error: 'Bitte alle Felder ausfüllen (jeweils höchstens 60 Zeichen).' });
@@ -246,10 +255,14 @@ app.post('/api/register', limitAccessAttempts, async (req, res, next) => {
     if (state.users.some(u => u.username.toLowerCase() === username.toLowerCase())) {
       return res.status(409).json({ error: 'Dieser Nutzername ist schon vergeben.' });
     }
-    const user = { username, passwordHash, name, klasse, school: school.id };
+    // Neue Konten muessen erst von einem Admin freigeschaltet werden.
+    const user = { username, passwordHash, name, klasse, school: school.id, status: 'pending', createdAt: Date.now() };
     state.users.push(user);
     writeState(state);
-    startSession(res, user, state);
+    res.status(201).json({
+      pending: true,
+      message: 'Dein Konto wurde angelegt. Ein Admin muss es noch freischalten – danach kannst du dich anmelden.',
+    });
   } catch (error) {
     next(error);
   }
@@ -274,6 +287,9 @@ app.post('/api/login', limitAccessAttempts, async (req, res, next) => {
     if (!adminLogin && !schoolFromTicket(schoolTicket, latest)) return schoolAccessRequired(res);
     if (!latest.users.some(u => u.username === username && u.passwordHash === user.passwordHash)) {
       return res.status(401).json({ error: 'Bitte melde dich mit dem aktuellen Passwort an.' });
+    }
+    if (user.status === 'pending') {
+      return res.status(403).json({ error: 'Dein Konto wurde noch nicht freigeschaltet. Bitte warte, bis ein Admin es freigibt.' });
     }
     startSession(res, user, latest);
   } catch (error) {
@@ -348,6 +364,29 @@ app.put('/api/admin/schools/:id/password', requireAuth, requireAdmin, async (req
   } catch (error) {
     next(error);
   }
+});
+
+function pendingUser(state, username) {
+  return state.users.find(u => u.username === username && u.admin !== true && u.status === 'pending');
+}
+
+app.post('/api/admin/users/:username/approve', requireAuth, requireAdmin, (req, res) => {
+  const state = readState();
+  const user = pendingUser(state, req.params.username);
+  if (!user) return res.status(404).json({ error: 'Kein wartendes Konto mit diesem Nutzernamen.' });
+  user.status = 'active';
+  writeState(state);
+  res.json({ ok: true });
+});
+
+app.post('/api/admin/users/:username/reject', requireAuth, requireAdmin, (req, res) => {
+  const state = readState();
+  if (!pendingUser(state, req.params.username)) {
+    return res.status(404).json({ error: 'Kein wartendes Konto mit diesem Nutzernamen.' });
+  }
+  state.users = state.users.filter(u => u.username !== req.params.username);
+  writeState(state);
+  res.json({ ok: true });
 });
 
 app.put('/api/admin/user-password', requireAuth, requireAdmin, async (req, res, next) => {
