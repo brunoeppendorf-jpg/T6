@@ -32,6 +32,21 @@ const ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'bruno-eppendorf';
 const USERNAME_PATTERN = /^[a-z0-9._-]{3,30}$/i;
 const MAX_IMAGES = 4;
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+// ---------- Spam-Limits ----------
+const MAX_LISTINGS_PER_DAY = 10;
+const MAX_ACTIVE_LISTINGS = 30;
+const MAX_MESSAGES_PER_HOUR = 60;
+const DAY = 24 * 60 * 60 * 1000;
+const HOUR = 60 * 60 * 1000;
+// Obergrenzen fuer den Bildspeicher (per Umgebungsvariable anpassbar).
+const MAX_USER_IMAGE_BYTES = megabytes('USER_IMAGE_LIMIT_MB', 40);
+const MAX_TOTAL_IMAGE_BYTES = megabytes('IMAGE_STORAGE_LIMIT_MB', 2048);
+
+function megabytes(name, fallback) {
+  const value = process.env[name] === undefined ? fallback : Number(process.env[name]);
+  if (!Number.isFinite(value) || value <= 0) throw new Error(name + ' muss eine positive Zahl (Megabyte) sein.');
+  return Math.floor(value * 1024 * 1024);
+}
 const IMAGE_TYPES = {
   'image/jpeg': { ext: 'jpg', magic: [0xff, 0xd8, 0xff] },
   'image/png': { ext: 'png', magic: [0x89, 0x50, 0x4e, 0x47] },
@@ -107,6 +122,11 @@ function readState() {
   for (const user of state.users) {
     // Konten von vor der Freischaltungs-Pflicht gelten als freigeschaltet.
     user.status ??= 'active';
+    // Zeitpunkte der letzten Inserate/Nachrichten fuer die Spam-Limits. Sie
+    // werden gespeichert, damit Loeschen oder ein Neustart die Limits nicht umgeht.
+    user.activity ??= {};
+    user.activity.listings ??= [];
+    user.activity.messages ??= [];
     if (user.admin !== true && !user.school) user.school = DEFAULT_SCHOOL.id;
   }
   for (const listing of state.listings) {
@@ -415,8 +435,46 @@ app.post('/api/logout', requireAuth, (req, res) => {
   res.json({ ok: true });
 });
 
+// Prueft ein Limit im gleitenden Zeitfenster und vermerkt die neue Aktion.
+// Liefert false, wenn das Limit erreicht ist (dann wird nichts vermerkt).
+function recordActivity(user, kind, windowMs, limit) {
+  const since = Date.now() - windowMs;
+  const recent = user.activity[kind].filter(time => time > since);
+  if (recent.length >= limit) return false;
+  recent.push(Date.now());
+  user.activity[kind] = recent;
+  return true;
+}
+
+function fileSize(file) {
+  try {
+    return fs.statSync(file).size;
+  } catch {
+    return 0;
+  }
+}
+
+function imageFile(url) {
+  const file = path.basename(String(url));
+  return /^[0-9a-f]{32}\.(jpg|png|webp)$/.test(file) ? path.join(UPLOAD_DIR, file) : null;
+}
+
+function userImageBytes(state, username) {
+  return state.listings.filter(l => l.ownerUsername === username)
+    .flatMap(l => l.images || [])
+    .reduce((sum, url) => sum + (imageFile(url) ? fileSize(imageFile(url)) : 0), 0);
+}
+
+function totalImageBytes() {
+  try {
+    return fs.readdirSync(UPLOAD_DIR).reduce((sum, file) => sum + fileSize(path.join(UPLOAD_DIR, file)), 0);
+  } catch {
+    return 0;
+  }
+}
+
 // ---------- Bilder ----------
-function saveImages(images) {
+function decodeImages(images) {
   if (images === undefined) return [];
   if (!Array.isArray(images) || images.length > MAX_IMAGES) {
     throw Object.assign(new Error(`Höchstens ${MAX_IMAGES} Bilder pro Inserat.`), { status: 400, expose: true });
@@ -431,6 +489,9 @@ function saveImages(images) {
     }
     return { bytes, ext: type.ext };
   });
+}
+
+function saveImages(decoded) {
   fs.mkdirSync(UPLOAD_DIR, { recursive: true, mode: 0o700 });
   return decoded.map(({ bytes, ext }) => {
     const file = crypto.randomBytes(16).toString('hex') + '.' + ext;
@@ -441,10 +502,8 @@ function saveImages(images) {
 
 function deleteImages(urls) {
   for (const url of urls || []) {
-    const file = path.basename(String(url));
-    if (/^[0-9a-f]{32}\.(jpg|png|webp)$/.test(file)) {
-      fs.rm(path.join(UPLOAD_DIR, file), { force: true }, () => {});
-    }
+    const file = imageFile(url);
+    if (file) fs.rm(file, { force: true }, () => {});
   }
 }
 
@@ -474,12 +533,26 @@ app.post('/api/listings', requireAuth, (req, res, next) => {
   if (owner.admin === true) {
     return res.status(403).json({ error: 'Das Admin-Konto gehört zu keiner Schule und kann keine Inserate aufgeben.' });
   }
-  let imageUrls;
+  if (state.listings.filter(l => l.ownerUsername === owner.username).length >= MAX_ACTIVE_LISTINGS) {
+    return res.status(429).json({ error: `Du hast schon ${MAX_ACTIVE_LISTINGS} aktive Inserate. Bitte lösche erst ein altes Inserat.` });
+  }
+  let decoded;
   try {
-    imageUrls = saveImages(images);
+    decoded = decodeImages(images);
   } catch (error) {
     return next(error);
   }
+  const newBytes = decoded.reduce((sum, image) => sum + image.bytes.length, 0);
+  if (newBytes && userImageBytes(state, owner.username) + newBytes > MAX_USER_IMAGE_BYTES) {
+    return res.status(413).json({ error: 'Dein Speicherplatz für Bilder ist voll. Bitte lösche alte Inserate mit Bildern.' });
+  }
+  if (newBytes && totalImageBytes() + newBytes > MAX_TOTAL_IMAGE_BYTES) {
+    return res.status(507).json({ error: 'Der Bildspeicher des Servers ist voll. Bitte ohne Bilder inserieren oder einen Admin informieren.' });
+  }
+  if (!recordActivity(owner, 'listings', DAY, MAX_LISTINGS_PER_DAY)) {
+    return res.status(429).json({ error: `Du kannst höchstens ${MAX_LISTINGS_PER_DAY} Inserate pro Tag aufgeben. Bitte morgen erneut versuchen.` });
+  }
+  const imageUrls = saveImages(decoded);
   const listing = {
     id: 'l' + crypto.randomBytes(8).toString('hex'),
     title: String(title).trim().slice(0, 200),
@@ -574,6 +647,9 @@ app.post('/api/messages', requireAuth, (req, res) => {
   // keiner Schule und schreibt deshalb keine Nachrichten.
   if (!fromUser.school || fromUser.school !== listing.school || toUser.school !== listing.school) {
     return res.status(403).json({ error: 'Nachrichten sind nur innerhalb der eigenen Schule möglich.' });
+  }
+  if (!recordActivity(fromUser, 'messages', HOUR, MAX_MESSAGES_PER_HOUR)) {
+    return res.status(429).json({ error: `Du kannst höchstens ${MAX_MESSAGES_PER_HOUR} Nachrichten pro Stunde senden. Bitte warte etwas.` });
   }
   const message = {
     id: 'm' + crypto.randomBytes(8).toString('hex'),
