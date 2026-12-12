@@ -6,6 +6,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const { rateLimit } = require('express-rate-limit');
 const helmet = require('helmet');
+const { defaultLegal, validateLegal, legalComplete, renderImpressum, renderPrivacy } = require('./legal');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -122,6 +123,24 @@ app.use('/api/listings', express.json({ limit: '12mb' }));
 app.use(express.json({ limit: '2mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
+// ---------- Impressum und Datenschutzerklaerung (ohne Anmeldung erreichbar) ----------
+function retentionDays() {
+  return Object.fromEntries(Object.entries(RETENTION).map(([key, ms]) => [key, Math.round(ms / DAY)]));
+}
+
+app.get('/impressum', (req, res) => {
+  res.set('Cache-Control', 'no-cache').type('html').send(renderImpressum(readState().legal));
+});
+
+app.get('/datenschutz', (req, res) => {
+  res.set('Cache-Control', 'no-cache').type('html').send(renderPrivacy(readState().legal, retentionDays()));
+});
+
+// Fuer den Hinweis auf der Startseite, ob die Angaben schon vollstaendig sind.
+app.get('/api/legal-status', (req, res) => {
+  res.json({ complete: legalComplete(readState().legal) });
+});
+
 // ---------- Sessions (einfaches Token-System, nur im Arbeitsspeicher) ----------
 // token -> { username, expiresAt }. Eine Anmeldung gilt hoechstens 7 Tage,
 // danach (oder nach einem Server-Neustart) muss man sich neu anmelden.
@@ -170,11 +189,13 @@ function readState() {
   if (!Array.isArray(state?.users) || !Array.isArray(state.listings) ||
       (state.messages !== undefined && !Array.isArray(state.messages)) ||
       (state.schools !== undefined && !Array.isArray(state.schools)) ||
-      (state.reports !== undefined && !Array.isArray(state.reports))) {
+      (state.reports !== undefined && !Array.isArray(state.reports)) ||
+      (state.legal !== undefined && (typeof state.legal !== 'object' || state.legal === null))) {
     throw new Error('Ungültige Datendatei: ' + DATA_FILE);
   }
   state.messages ??= [];
   state.reports ??= [];
+  state.legal = { ...defaultLegal(), ...state.legal };
   // Umstieg von der Ein-Schul-Version: bisheriges Schulpasswort und alle
   // vorhandenen Konten und Inserate gehoeren zur Sportschule Halle.
   if (!state.schools) {
@@ -422,7 +443,10 @@ app.post('/api/school/access', limitAccessAttempts, async (req, res, next) => {
 });
 
 app.post('/api/register', limitRegistrations, limitAccessAttempts, async (req, res, next) => {
-  const { username, password, name, klasse, schoolTicket } = req.body || {};
+  const { username, password, name, klasse, schoolTicket, privacyAccepted } = req.body || {};
+  if (privacyAccepted !== true) {
+    return res.status(400).json({ error: 'Bitte bestätige, dass du die Datenschutzerklärung gelesen hast.' });
+  }
   if (![username, name, klasse].every(value => typeof value === 'string' && value === value.trim() && value.length && value.length <= 60)) {
     return res.status(400).json({ error: 'Bitte alle Felder ausfüllen (jeweils höchstens 60 Zeichen).' });
   }
@@ -454,7 +478,7 @@ app.post('/api/register', limitRegistrations, limitAccessAttempts, async (req, r
     // Neue Konten muessen erst von einem Admin freigeschaltet werden.
     const user = {
       username, passwordHash, name, klasse, school: school.id,
-      publicId: newPublicId(), status: 'pending', createdAt: Date.now(),
+      publicId: newPublicId(), status: 'pending', createdAt: Date.now(), privacyAcceptedAt: Date.now(),
     };
     state.users.push(user);
     writeState(state);
@@ -713,6 +737,20 @@ function newAdmin(username, name, passwordHash) {
     publicId: newPublicId(), passwordHash, createdAt: Date.now(), lastLoginAt: Date.now(),
   };
 }
+
+app.get('/api/admin/legal', requireAuth, requireAdmin, (req, res) => {
+  const { legal } = readState();
+  res.json({ legal, complete: legalComplete(legal) });
+});
+
+app.put('/api/admin/legal', requireAuth, requireAdmin, (req, res) => {
+  const result = validateLegal(req.body);
+  if (result.error) return res.status(400).json({ error: result.error });
+  const state = readState();
+  state.legal = { ...result.legal, updatedAt: Date.now() };
+  writeState(state);
+  res.json({ ok: true, complete: legalComplete(state.legal) });
+});
 
 app.post('/api/admin/admins', requireAuth, requireAdmin, async (req, res, next) => {
   const { username, name, password } = req.body || {};
