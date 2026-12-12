@@ -152,6 +152,11 @@ header{display:flex;align-items:center;justify-content:space-between;gap:20px;fl
 .admin-status{font-size:.8rem;color:var(--muted);width:100%;margin:4px 0 0}
 .pill{display:inline-block;padding:2px 8px;border-radius:99px;font-size:.7rem;font-weight:800;background:#dcfce7;color:#166534;margin-left:6px}
 .pill.warn{background:#fef3c7;color:#92400e}
+.pill.danger{background:#fee2e2;color:#991b1b}
+.report-excerpt{margin:6px 0 0;padding:8px 10px;border-radius:9px;background:#f8fafc;font-size:.8rem;color:#334155;white-space:pre-wrap;overflow-wrap:anywhere}
+.btn.danger{background:#dc2626;border-color:#dc2626;box-shadow:none}
+.btn.danger:hover{background:#b91c1c}
+.link-report{display:inline-block;margin-top:14px;font-size:.8rem;color:#64748b;background:none;border:0;padding:0;cursor:pointer;text-decoration:underline}
 @media(max-width:760px){.wrap{padding:15px 15px 60px}header{padding:14px;border-radius:16px;margin-bottom:17px}.user-box{width:100%;gap:4px}.user-box .who{width:100%;margin-bottom:3px}.hero{padding:27px 23px;min-height:180px;border-radius:19px}.hero-art{width:90px;height:90px;flex-basis:90px;font-size:2.8rem}.hero p{font-size:.9rem}.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.card{padding:10px;border-radius:15px}.card .thumb{height:112px;font-size:2.6rem}.card .title{font-size:.9rem}.card .meta{font-size:.72rem}.card .price{font-size:1rem}.overlay{padding:16px 10px}.modal{padding:23px 19px;border-radius:18px}.auth-card{padding:27px 23px}}
 @media(max-width:430px){.hero-art{display:none}.hero{padding:25px 21px}.school-badge{font-size:.6rem}.user-box .btn.link{font-size:.8rem;padding:8px 7px}.user-box{justify-content:flex-start}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.card .thumb{height:96px}.chip{font-size:.76rem;padding:8px 11px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important}}
@@ -304,6 +309,11 @@ header{display:flex;align-items:center;justify-content:space-between;gap:20px;fl
     <div class="tagline">Schulen, Schulpasswörter und Schülerkonten verwalten.</div>
 
     <div class="admin-block">
+      <h3>Meldungen</h3>
+      <div id="adminReports"></div>
+    </div>
+
+    <div class="admin-block">
       <h3>Schulen</h3>
       <div class="tagline">Schüler:innen sehen eine Schule erst in der Anmeldung, wenn ein Schulpasswort gesetzt ist.</div>
       <div id="adminSchools"></div>
@@ -328,13 +338,40 @@ header{display:flex;align-items:center;justify-content:space-between;gap:20px;fl
     </div>
 
     <div class="admin-block">
-      <h3>Schülerpasswörter zurücksetzen</h3>
+      <h3>Schülerkonten: Passwort zurücksetzen, sperren</h3>
       <label for="adminUserSchool">Schule</label>
       <select id="adminUserSchool"></select>
       <label for="adminUserSearch">Suchen</label>
       <input id="adminUserSearch" placeholder="Name, Klasse oder Nutzername" autocomplete="off">
       <div id="adminUsers" style="margin-top:8px;"></div>
     </div>
+  </div>
+</div>
+
+<!-- Melden Modal -->
+<div class="overlay" id="reportOverlay">
+  <div class="modal">
+    <button class="close" id="closeReport" aria-label="Schließen">✕</button>
+    <h2>Melden</h2>
+    <div class="tagline" id="reportWhat"></div>
+    <form id="reportForm">
+      <label for="reportReason">Grund</label>
+      <select id="reportReason" required>
+        <option value="">Bitte auswählen</option>
+        <option>Unangemessener Inhalt</option>
+        <option>Betrug oder Spam</option>
+        <option>Beleidigung oder Belästigung</option>
+        <option>Sonstiges</option>
+      </select>
+      <label for="reportDetails">Was ist passiert? (freiwillig)</label>
+      <textarea id="reportDetails" maxlength="500"></textarea>
+      <div class="tagline">Deine Meldung sieht nur ein Admin.</div>
+      <div class="field-error" id="reportError" role="status"></div>
+      <div class="actions">
+        <button class="btn">Meldung senden</button>
+        <button type="button" class="btn secondary" id="cancelReport">Abbrechen</button>
+      </div>
+    </form>
   </div>
 </div>
 
@@ -816,8 +853,11 @@ function openDetail(l){
       <div class="actions">
         <button class="btn small" id="sendMsgBtn">Nachricht senden</button>
       </div>
+      <button type="button" class="link-report" id="reportListingBtn">Inserat melden</button>
     ` : ''}
   `;
+  const reportListing = document.getElementById('reportListingBtn');
+  if(reportListing) reportListing.onclick = ()=> openReport({ listingId: l.id }, `Inserat „${l.title}“`);
   modal.querySelectorAll('.detail-gallery button').forEach(button => {
     button.onclick = ()=>{
       modal.querySelectorAll('.detail-gallery button').forEach(b => b.classList.toggle('active', b === button));
@@ -877,13 +917,60 @@ document.getElementById('openProfile').onclick = ()=>{
 document.getElementById('closeProfile').onclick = ()=> document.getElementById('profileOverlay').classList.remove('show');
 document.getElementById('profileOverlay').addEventListener('click', (e)=>{ if(e.target.id === 'profileOverlay') e.target.classList.remove('show'); });
 
+/* ---------- MELDEN ---------- */
+const reportOverlay = document.getElementById('reportOverlay');
+let reportTarget = null;
+
+function openReport(target, label){
+  reportTarget = target;
+  document.getElementById('reportForm').reset();
+  document.getElementById('reportError').textContent = '';
+  document.getElementById('reportWhat').textContent = 'Du meldest: ' + label;
+  reportOverlay.classList.add('show');
+}
+
+function closeReport(){ reportOverlay.classList.remove('show'); reportTarget = null; }
+document.getElementById('closeReport').onclick = closeReport;
+document.getElementById('cancelReport').onclick = closeReport;
+reportOverlay.addEventListener('click', e => { if(e.target === reportOverlay) closeReport(); });
+
+document.getElementById('reportForm').onsubmit = async event =>{
+  event.preventDefault();
+  const status = document.getElementById('reportError');
+  const token = authToken;
+  event.submitter.disabled = true;
+  status.textContent = '';
+  try{
+    const r = await fetch('/api/reports', {
+      method:'POST',
+      headers:{ 'Content-Type':'application/json', 'Authorization':'Bearer ' + token },
+      body: JSON.stringify({
+        ...reportTarget,
+        reason: document.getElementById('reportReason').value,
+        details: document.getElementById('reportDetails').value.trim(),
+      })
+    });
+    const data = await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(data.error || 'Melden hat nicht geklappt.');
+    closeReport();
+    showToast('Danke! Ein Admin schaut sich die Meldung an.');
+  }catch(e){
+    status.textContent = e.message;
+  }finally{
+    event.submitter.disabled = false;
+  }
+};
+
 /* ---------- VERWALTUNG (ADMIN) ---------- */
 let adminData = null;
 const adminOverlay = document.getElementById('adminOverlay');
 
 async function adminRequest(method, path, payload){
   const token = authToken;
-  const response = await fetch('/api/admin/' + path, {
+  // Inserate werden ueber die normale Inserat-Route geloescht.
+  const url = method === 'DELETE_LISTING' ? '/api/listings/' + encodeURIComponent(path) : '/api/admin/' + path;
+  if(method === 'DELETE_LISTING') method = 'DELETE';
+  const response = await fetch(url, {
     method,
     headers:{ 'Content-Type':'application/json', 'Authorization':'Bearer ' + token },
     body: payload ? JSON.stringify(payload) : undefined
@@ -901,12 +988,64 @@ async function adminRequest(method, path, payload){
 async function loadAdmin(){
   try{
     adminData = await adminRequest('GET', 'overview');
+    renderAdminReports();
     renderAdminSchools();
     renderAdminPending();
     renderAdminUsers();
   }catch(e){
     document.getElementById('adminSchools').textContent = e.message;
   }
+}
+
+function adminAction(button, method, path, success, confirmText){
+  button.onclick = async ()=>{
+    if(confirmText && !confirm(confirmText)) return;
+    button.disabled = true;
+    try{
+      await adminRequest(method, path);
+      showToast(success);
+      await loadAdmin();
+    }catch(e){
+      showToast(e.message);
+      button.disabled = false;
+    }
+  };
+}
+
+function renderAdminReports(){
+  const container = document.getElementById('adminReports');
+  container.replaceChildren();
+  if(!adminData.reports.length){
+    container.innerHTML = '<div class="tagline">Keine offenen Meldungen.</div>';
+    return;
+  }
+  adminData.reports.forEach(report => {
+    const row = document.createElement('div');
+    row.className = 'admin-row';
+    const who = report.reported;
+    const what = report.kind === 'listing' ? 'Inserat' : 'Person in einer Unterhaltung';
+    row.innerHTML = `
+      <div style="flex:1 1 280px;min-width:0;">
+        <div class="name">${escapeHtml(report.reason)} <span class="pill warn">${escapeHtml(what)}</span></div>
+        <div class="klasse">Inserat „${escapeHtml(report.listingTitle || '')}“${report.listingId ? '' : ' (gelöscht)'}
+          · gemeldet: ${who ? escapeHtml(who.name + ', ' + who.klasse + ' (' + who.username + ')') : 'gelöschtes Konto'}
+          ${who && who.status === 'blocked' ? '<span class="pill danger">gesperrt</span>' : ''}</div>
+        <div class="klasse">von ${escapeHtml(report.reporterName)} · ${new Date(report.createdAt).toLocaleString('de-DE')}</div>
+        ${report.details ? `<div class="report-excerpt">${escapeHtml(report.details)}</div>` : ''}
+        ${report.excerpt.map(m => `<div class="report-excerpt">„${escapeHtml(m.text)}“</div>`).join('')}
+      </div>
+      <div class="actions">
+        ${report.listingId ? '<button class="btn small danger" data-action="delete">Inserat löschen</button>' : ''}
+        ${who && who.status !== 'blocked' ? '<button class="btn small danger" data-action="block">Konto sperren</button>' : ''}
+        <button class="btn small secondary" data-action="resolve">Erledigt</button>
+      </div>`;
+    const button = action => row.querySelector(`[data-action="${action}"]`);
+    if(button('delete')) adminAction(button('delete'), 'DELETE_LISTING', report.listingId, 'Inserat gelöscht.', 'Dieses Inserat löschen?');
+    if(button('block')) adminAction(button('block'), 'POST', 'users/' + encodeURIComponent(who.username) + '/block',
+      'Konto gesperrt.', `Konto „${who.username}“ sperren? Die Person wird sofort abgemeldet.`);
+    adminAction(button('resolve'), 'POST', 'reports/' + encodeURIComponent(report.id) + '/resolve', 'Meldung erledigt.');
+    container.appendChild(row);
+  });
 }
 
 function renderAdminPending(){
@@ -1011,8 +1150,11 @@ function renderAdminUsers(){
     row.innerHTML = `
       <div>
         <div class="name">${escapeHtml(user.name)} <span class="klasse">(${escapeHtml(user.klasse)})</span>${
-          user.status === 'pending' ? '<span class="pill warn">wartet</span>' : ''}</div>
+          user.status === 'pending' ? '<span class="pill warn">wartet</span>' : ''}${
+          user.status === 'blocked' ? '<span class="pill danger">gesperrt</span>' : ''}</div>
         <div class="klasse">${escapeHtml(user.username)} · ${escapeHtml(user.schoolName || '')}</div>
+        ${user.status === 'active' ? '<button class="btn small secondary" data-action="block">Sperren</button>' : ''}
+        ${user.status === 'blocked' ? '<button class="btn small secondary" data-action="unblock">Entsperren</button>' : ''}
       </div>
       <form>
         <input type="password" minlength="8" required autocomplete="new-password"
@@ -1020,6 +1162,11 @@ function renderAdminUsers(){
         <button class="btn small">Zurücksetzen</button>
         <p class="admin-status" role="status"></p>
       </form>`;
+    const blockButton = row.querySelector('[data-action="block"]');
+    if(blockButton) adminAction(blockButton, 'POST', 'users/' + encodeURIComponent(user.username) + '/block',
+      'Konto gesperrt.', `Konto „${user.username}“ sperren? Die Person wird sofort abgemeldet.`);
+    const unblockButton = row.querySelector('[data-action="unblock"]');
+    if(unblockButton) adminAction(unblockButton, 'POST', 'users/' + encodeURIComponent(user.username) + '/unblock', 'Konto entsperrt.');
     const form = row.querySelector('form');
     form.onsubmit = async event => {
       event.preventDefault();
@@ -1277,7 +1424,10 @@ function openThread(key){
       <button class="btn small" id="sendReplyBtn">Senden</button>
       <button class="btn small secondary" id="deleteThreadBtn">Unterhaltung löschen</button>
     </div>
+    <button type="button" class="link-report" id="reportThreadBtn">Person melden</button>
   `;
+  document.getElementById('reportThreadBtn').onclick = ()=>
+    openReport({ listingId, user: otherUsername }, `${otherName} (Unterhaltung zu „${first.listingTitle}“)`);
   renderThreadMessages(true);
   document.getElementById('backToInbox').onclick = renderInbox;
   document.getElementById('deleteThreadBtn').onclick = ()=> deleteThread(key);

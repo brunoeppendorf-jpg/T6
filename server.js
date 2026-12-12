@@ -36,6 +36,7 @@ const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 const MAX_LISTINGS_PER_DAY = 10;
 const MAX_ACTIVE_LISTINGS = 30;
 const MAX_MESSAGES_PER_HOUR = 60;
+const MAX_REPORTS_PER_DAY = 20;
 const DAY = 24 * 60 * 60 * 1000;
 const HOUR = 60 * 60 * 1000;
 // Obergrenzen fuer den Bildspeicher (per Umgebungsvariable anpassbar).
@@ -109,10 +110,12 @@ function readState() {
   const state = JSON.parse(raw);
   if (!Array.isArray(state?.users) || !Array.isArray(state.listings) ||
       (state.messages !== undefined && !Array.isArray(state.messages)) ||
-      (state.schools !== undefined && !Array.isArray(state.schools))) {
+      (state.schools !== undefined && !Array.isArray(state.schools)) ||
+      (state.reports !== undefined && !Array.isArray(state.reports))) {
     throw new Error('Ungültige Datendatei: ' + DATA_FILE);
   }
   state.messages ??= [];
+  state.reports ??= [];
   // Umstieg von der Ein-Schul-Version: bisheriges Schulpasswort und alle
   // vorhandenen Konten und Inserate gehoeren zur Sportschule Halle.
   if (!state.schools) {
@@ -127,6 +130,7 @@ function readState() {
     user.activity ??= {};
     user.activity.listings ??= [];
     user.activity.messages ??= [];
+    user.activity.reports ??= [];
     if (user.admin !== true && !user.school) user.school = DEFAULT_SCHOOL.id;
   }
   for (const listing of state.listings) {
@@ -308,6 +312,9 @@ app.post('/api/login', limitAccessAttempts, async (req, res, next) => {
     if (!latest.users.some(u => u.username === username && u.passwordHash === user.passwordHash)) {
       return res.status(401).json({ error: 'Bitte melde dich mit dem aktuellen Passwort an.' });
     }
+    if (user.status === 'blocked') {
+      return res.status(403).json({ error: 'Dieses Konto wurde von einem Admin gesperrt.' });
+    }
     if (user.status === 'pending') {
       return res.status(403).json({ error: 'Dein Konto wurde noch nicht freigeschaltet. Bitte warte, bis ein Admin es freigibt.' });
     }
@@ -339,8 +346,119 @@ app.get('/api/admin/overview', requireAuth, requireAdmin, (req, res) => {
       .filter(u => u.admin !== true)
       .map(u => publicUser(u, state))
       .sort((a, b) => a.name.localeCompare(b.name, 'de')),
+    reports: state.reports
+      .filter(r => r.status === 'open')
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .map(r => {
+        const listing = state.listings.find(l => l.id === r.listingId);
+        const reported = state.users.find(u => u.username === r.reportedUsername);
+        const reporter = state.users.find(u => u.username === r.reporter);
+        return {
+          id: r.id,
+          kind: r.kind,
+          reason: r.reason,
+          details: r.details,
+          excerpt: r.excerpt || [],
+          createdAt: r.createdAt,
+          listingId: listing ? listing.id : null,
+          listingTitle: listing ? listing.title : r.listingTitle,
+          reported: reported ? publicUser(reported, state) : null,
+          reporterName: reporter ? `${reporter.name}, ${reporter.klasse}` : 'gelöschtes Konto',
+        };
+      }),
   });
 });
+
+const REPORT_REASONS = ['Unangemessener Inhalt', 'Betrug oder Spam', 'Beleidigung oder Belästigung', 'Sonstiges'];
+
+// Inserat oder Gespraechspartner melden. Gemeldet werden kann nur, was man
+// selbst sehen darf: Inserate der eigenen Schule oder Personen, mit denen man
+// zu einem Inserat schreibt.
+app.post('/api/reports', requireAuth, (req, res) => {
+  const { listingId, user: partner, reason, details } = req.body || {};
+  if (!REPORT_REASONS.includes(reason)) {
+    return res.status(400).json({ error: 'Bitte einen Grund für die Meldung auswählen.' });
+  }
+  if (details !== undefined && (typeof details !== 'string' || details.length > 500)) {
+    return res.status(400).json({ error: 'Die Beschreibung darf höchstens 500 Zeichen lang sein.' });
+  }
+  const state = readState();
+  const reporter = currentUser(req, state);
+  if (!reporter) return res.status(401).json({ error: 'Nicht eingeloggt.' });
+  const listing = state.listings.find(l => l.id === listingId);
+  if (!listing || listing.school !== reporter.school) {
+    return res.status(404).json({ error: 'Inserat nicht gefunden.' });
+  }
+  let kind;
+  let reportedUsername;
+  let excerpt = [];
+  if (partner === undefined) {
+    if (listing.ownerUsername === reporter.username) {
+      return res.status(400).json({ error: 'Du kannst dein eigenes Inserat nicht melden.' });
+    }
+    kind = 'listing';
+    reportedUsername = listing.ownerUsername;
+  } else {
+    const conversation = conversationMessages(state, reporter.username, listing.id, partner);
+    if (typeof partner !== 'string' || !conversation.length) {
+      return res.status(404).json({ error: 'Unterhaltung nicht gefunden.' });
+    }
+    kind = 'conversation';
+    reportedUsername = partner;
+    // Der Admin sieht nur die letzten Nachrichten der gemeldeten Person an dich.
+    excerpt = conversation.filter(m => m.from === partner).slice(-5)
+      .map(m => ({ text: m.text, createdAt: m.createdAt }));
+  }
+  if (state.reports.some(r => r.status === 'open' && r.reporter === reporter.username &&
+      r.listingId === listing.id && r.reportedUsername === reportedUsername && r.kind === kind)) {
+    return res.json({ ok: true, duplicate: true });
+  }
+  if (!recordActivity(reporter, 'reports', DAY, MAX_REPORTS_PER_DAY)) {
+    return res.status(429).json({ error: 'Du hast heute schon sehr viele Meldungen geschickt. Bitte morgen erneut versuchen.' });
+  }
+  state.reports.push({
+    id: 'r' + crypto.randomBytes(8).toString('hex'),
+    kind,
+    listingId: listing.id,
+    listingTitle: listing.title,
+    reportedUsername,
+    reporter: reporter.username,
+    reason,
+    details: (details || '').trim(),
+    excerpt,
+    status: 'open',
+    createdAt: Date.now(),
+  });
+  writeState(state);
+  res.json({ ok: true });
+});
+
+app.post('/api/admin/reports/:id/resolve', requireAuth, requireAdmin, (req, res) => {
+  const state = readState();
+  const report = state.reports.find(r => r.id === req.params.id);
+  if (!report) return res.status(404).json({ error: 'Meldung nicht gefunden.' });
+  report.status = 'resolved';
+  report.resolvedAt = Date.now();
+  report.resolvedBy = req.username;
+  writeState(state);
+  res.json({ ok: true });
+});
+
+function setBlocked(req, res, blocked) {
+  const state = readState();
+  const user = state.users.find(u => u.username === req.params.username && u.admin !== true);
+  if (!user) return res.status(404).json({ error: 'Nutzerkonto nicht gefunden.' });
+  if (blocked && user.status === 'pending') {
+    return res.status(409).json({ error: 'Dieses Konto ist noch nicht freigeschaltet. Lehne es stattdessen ab.' });
+  }
+  user.status = blocked ? 'blocked' : 'active';
+  writeState(state);
+  if (blocked) endSessionsOf(user.username);
+  res.json({ ok: true });
+}
+
+app.post('/api/admin/users/:username/block', requireAuth, requireAdmin, (req, res) => setBlocked(req, res, true));
+app.post('/api/admin/users/:username/unblock', requireAuth, requireAdmin, (req, res) => setBlocked(req, res, false));
 
 app.post('/api/admin/schools', requireAuth, requireAdmin, async (req, res, next) => {
   const { name, password } = req.body || {};
@@ -513,7 +631,9 @@ app.get('/api/listings', requireAuth, (req, res) => {
   const state = readState();
   const user = currentUser(req, state);
   if (!user) return res.status(401).json({ error: 'Nicht eingeloggt.' });
-  const listings = user.admin === true ? state.listings : state.listings.filter(l => l.school === user.school);
+  const blocked = new Set(state.users.filter(u => u.status === 'blocked').map(u => u.username));
+  const listings = user.admin === true ? state.listings
+    : state.listings.filter(l => l.school === user.school && !blocked.has(l.ownerUsername));
   res.json({
     listings: listings.map(l => ({
       ...l,
@@ -584,6 +704,13 @@ app.delete('/api/listings/:id', requireAuth, (req, res) => {
     return res.status(403).json({ error: 'Das ist nicht dein Inserat.' });
   }
   state.listings = state.listings.filter(l => l.id !== req.params.id);
+  for (const report of state.reports) {
+    if (report.listingId === listing.id && report.kind === 'listing' && report.status === 'open') {
+      report.status = 'resolved';
+      report.resolvedAt = Date.now();
+      report.resolvedBy = req.username;
+    }
+  }
   writeState(state);
   deleteImages(listing.images);
   res.json({ ok: true });
@@ -640,7 +767,7 @@ app.post('/api/messages', requireAuth, (req, res) => {
     recipientUsername = to;
   }
   const toUser = state.users.find(u => u.username === recipientUsername);
-  if (!toUser) {
+  if (!toUser || toUser.status !== 'active') {
     return res.status(404).json({ error: 'Empfänger nicht gefunden.' });
   }
   // Nachrichten nur innerhalb der eigenen Schule. Das Admin-Konto gehoert zu
