@@ -203,7 +203,8 @@ header{display:flex;align-items:center;justify-content:space-between;gap:20px;fl
       <label for="rKlasse">Klasse</label>
       <input type="text" id="rKlasse" placeholder="z. B. 10/2">
       <label for="rUsername">Nutzername</label>
-      <input type="text" id="rUsername" placeholder="Frei wählbar, z. B. jonas.k">
+      <input type="text" id="rUsername" placeholder="Frei wählbar, z. B. jonas.k" maxlength="30" autocomplete="username">
+      <div class="auth-hint" style="margin-top:6px;">3–30 Zeichen: Buchstaben a–z, Ziffern, Punkt, Bindestrich, Unterstrich.</div>
       <label for="rPassword">Passwort</label>
       <input type="password" id="rPassword" placeholder="mind. 6 Zeichen">
       <div class="field-error" id="registerError"></div>
@@ -392,6 +393,7 @@ let currentUser = null;
 let schoolTicket = null;
 let authToken = null;
 const TOKEN_KEY = 'heftweise_token';
+const USERNAME_PATTERN = /^[a-z0-9._-]{3,30}$/i;
 let activeCategory = 'all';
 let selectedEmoji = EMOJI_CHOICES[0];
 let selectedSchool = null;
@@ -414,7 +416,8 @@ function showToast(msg, onClick, duration = 2200){
 }
 
 function formatPrice(price){
-  return price > 0 ? price.toFixed(2).replace('.',',') + ' €' : 'Zu verschenken';
+  const value = Number(price);
+  return value > 0 ? value.toFixed(2).replace('.',',') + ' €' : 'Zu verschenken';
 }
 
 function thumbHtml(l){
@@ -425,10 +428,11 @@ function thumbHtml(l){
 
 function categoryLabel(id){ const c = CATEGORIES.find(c=>c.id===id); return c ? c.label : id; }
 
+// Maskiert alle Zeichen, die in HTML-Text oder in Attributwerten (auch in
+// Anfuehrungszeichen) Bedeutung haben.
+const HTML_ESCAPES = { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;', '`':'&#96;' };
 function escapeHtml(str){
-  const div = document.createElement('div');
-  div.textContent = str || '';
-  return div.innerHTML;
+  return String(str ?? '').replace(/[&<>"'`]/g, ch => HTML_ESCAPES[ch]);
 }
 
 /* ---------- AUTH ---------- */
@@ -639,6 +643,10 @@ document.getElementById('doRegister').onclick = async ()=>{
 
   if(!name || !klasse || !username || !password){
     errEl.textContent = 'Bitte alle Felder ausfüllen.';
+    return;
+  }
+  if(!USERNAME_PATTERN.test(username)){
+    errEl.textContent = 'Der Nutzername darf nur a–z, Ziffern, Punkt, Bindestrich und Unterstrich enthalten (3–30 Zeichen).';
     return;
   }
   if(password.length < 6){

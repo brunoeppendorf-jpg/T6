@@ -28,6 +28,8 @@ const PORT = process.env.PORT || 3000;
 const SALT_ROUNDS = 12;
 const DEFAULT_SCHOOL = { id: 'sportschule-halle', name: 'Sportschule Halle' };
 const ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'bruno-eppendorf';
+// Nutzernamen duerfen nur unbedenkliche Zeichen enthalten (kein HTML, keine Leerzeichen).
+const USERNAME_PATTERN = /^[a-z0-9._-]{3,30}$/i;
 const MAX_IMAGES = 4;
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 const IMAGE_TYPES = {
@@ -223,6 +225,9 @@ app.post('/api/register', limitAccessAttempts, async (req, res, next) => {
   const { username, password, name, klasse, schoolTicket } = req.body || {};
   if (![username, name, klasse].every(value => typeof value === 'string' && value === value.trim() && value.length && value.length <= 60)) {
     return res.status(400).json({ error: 'Bitte alle Felder ausfüllen (jeweils höchstens 60 Zeichen).' });
+  }
+  if (!USERNAME_PATTERN.test(username)) {
+    return res.status(400).json({ error: 'Der Nutzername darf nur a–z, Ziffern, Punkt, Bindestrich und Unterstrich enthalten (3–30 Zeichen).' });
   }
   if (!validNewPassword(password, 6)) {
     return res.status(400).json({ error: 'Das Passwort braucht mindestens 6 Zeichen und darf höchstens 72 UTF-8-Bytes lang sein.' });
@@ -580,6 +585,9 @@ app.use('/api', (error, req, res, next) => {
 fs.mkdirSync(UPLOAD_DIR, { recursive: true, mode: 0o700 });
 const initialState = readState();
 if (process.env.ADMIN_PASSWORD && !initialState.users.some(u => u.admin === true)) {
+  if (!USERNAME_PATTERN.test(ADMIN_USERNAME)) {
+    throw new Error('ADMIN_USERNAME darf nur a–z, Ziffern, Punkt, Bindestrich und Unterstrich enthalten (3–30 Zeichen).');
+  }
   if (!validNewPassword(process.env.ADMIN_PASSWORD, 11)) {
     throw new Error('ADMIN_PASSWORD braucht mindestens 11 Zeichen und darf höchstens 72 UTF-8-Bytes lang sein.');
   }
