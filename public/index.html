@@ -298,6 +298,17 @@ header{display:flex;align-items:center;justify-content:space-between;gap:20px;fl
     <h2>Mein Profil</h2>
     <div class="tagline" style="margin-bottom:12px;" id="profileWho"></div>
     <div id="myListingsList"></div>
+    <div class="tagline" style="margin-top:14px;">Inserate werden nach 90 Tagen automatisch gelöscht, Nachrichten nach 180 Tagen. Konten ohne Anmeldung werden nach einem Jahr gelöscht.</div>
+    <section class="admin-block" id="deleteAccountSection">
+      <h3>Konto löschen</h3>
+      <div class="tagline">Dein Konto, alle deine Inserate mit Bildern und alle deine Nachrichten werden sofort und endgültig gelöscht.</div>
+      <form id="deleteAccountForm">
+        <label for="deleteAccountPassword">Passwort zur Bestätigung</label>
+        <input type="password" id="deleteAccountPassword" autocomplete="current-password" required>
+        <div class="field-error" role="status"></div>
+        <div class="actions"><button class="btn danger">Konto endgültig löschen</button></div>
+      </form>
+    </section>
   </div>
 </div>
 
@@ -910,7 +921,36 @@ function renderProfile(){
   });
 }
 
+document.getElementById('deleteAccountForm').onsubmit = async event =>{
+  event.preventDefault();
+  const form = event.target;
+  const status = form.querySelector('[role="status"]');
+  status.textContent = '';
+  if(!confirm('Konto wirklich endgültig löschen? Das kann nicht rückgängig gemacht werden.')) return;
+  event.submitter.disabled = true;
+  try{
+    const r = await fetch('/api/account', {
+      method:'DELETE',
+      headers:{ 'Content-Type':'application/json', 'Authorization':'Bearer ' + authToken },
+      body: JSON.stringify({ password: document.getElementById('deleteAccountPassword').value })
+    });
+    const data = await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(data.error || 'Löschen hat nicht geklappt.');
+    form.reset();
+    localStorage.removeItem(LAST_USERNAME_KEY);
+    document.getElementById('lUsername').value = '';
+    leaveApp('Dein Konto wurde gelöscht.');
+  }catch(e){
+    status.textContent = e.message;
+  }finally{
+    event.submitter.disabled = false;
+  }
+};
+
 document.getElementById('openProfile').onclick = ()=>{
+  document.getElementById('deleteAccountSection').hidden = currentUser.admin;
+  document.getElementById('deleteAccountForm').reset();
+  document.getElementById('deleteAccountForm').querySelector('[role="status"]').textContent = '';
   renderProfile();
   document.getElementById('profileOverlay').classList.add('show');
 };
@@ -1155,6 +1195,7 @@ function renderAdminUsers(){
         <div class="klasse">${escapeHtml(user.username)} · ${escapeHtml(user.schoolName || '')}</div>
         ${user.status === 'active' ? '<button class="btn small secondary" data-action="block">Sperren</button>' : ''}
         ${user.status === 'blocked' ? '<button class="btn small secondary" data-action="unblock">Entsperren</button>' : ''}
+        <button class="btn small secondary" data-action="delete">Konto löschen</button>
       </div>
       <form>
         <input type="password" minlength="8" required autocomplete="new-password"
@@ -1167,6 +1208,8 @@ function renderAdminUsers(){
       'Konto gesperrt.', `Konto „${user.username}“ sperren? Die Person wird sofort abgemeldet.`);
     const unblockButton = row.querySelector('[data-action="unblock"]');
     if(unblockButton) adminAction(unblockButton, 'POST', 'users/' + encodeURIComponent(user.username) + '/unblock', 'Konto entsperrt.');
+    adminAction(row.querySelector('[data-action="delete"]'), 'DELETE', 'users/' + encodeURIComponent(user.username),
+      'Konto gelöscht.', `Konto „${user.username}“ mit allen Inseraten und Nachrichten endgültig löschen?`);
     const form = row.querySelector('form');
     form.onsubmit = async event => {
       event.preventDefault();

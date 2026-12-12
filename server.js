@@ -37,6 +37,21 @@ const MAX_LISTINGS_PER_DAY = 10;
 const MAX_ACTIVE_LISTINGS = 30;
 const MAX_MESSAGES_PER_HOUR = 60;
 const MAX_REPORTS_PER_DAY = 20;
+// ---------- Speicherfristen (in Tagen, per Umgebungsvariable anpassbar) ----------
+const RETENTION = {
+  listings: days('LISTING_RETENTION_DAYS', 90),        // Inserate
+  messages: days('MESSAGE_RETENTION_DAYS', 180),       // Nachrichten
+  inactiveUsers: days('INACTIVE_ACCOUNT_DAYS', 365),   // Konten ohne Anmeldung
+  pendingUsers: days('PENDING_ACCOUNT_DAYS', 30),      // nie freigeschaltete Konten
+  reports: days('RESOLVED_REPORT_DAYS', 90),           // erledigte Meldungen
+};
+const CLEANUP_INTERVAL = 6 * 60 * 60 * 1000;
+
+function days(name, fallback) {
+  const value = process.env[name] === undefined ? fallback : Number(process.env[name]);
+  if (!Number.isInteger(value) || value < 1) throw new Error(name + ' muss eine ganze Zahl von Tagen (mindestens 1) sein.');
+  return value * 24 * 60 * 60 * 1000;
+}
 const DAY = 24 * 60 * 60 * 1000;
 const HOUR = 60 * 60 * 1000;
 // Obergrenzen fuer den Bildspeicher (per Umgebungsvariable anpassbar).
@@ -125,6 +140,8 @@ function readState() {
   for (const user of state.users) {
     // Konten von vor der Freischaltungs-Pflicht gelten als freigeschaltet.
     user.status ??= 'active';
+    // Fuer die Loeschfrist inaktiver Konten: aeltere Konten zaehlen ab jetzt.
+    user.lastLoginAt ??= user.createdAt ?? Date.now();
     // Zeitpunkte der letzten Inserate/Nachrichten fuer die Spam-Limits. Sie
     // werden gespeichert, damit Loeschen oder ein Neustart die Limits nicht umgeht.
     user.activity ??= {};
@@ -213,6 +230,25 @@ function startSession(res, user, state) {
   const token = makeToken();
   sessions.set(token, user.username);
   res.json({ user: publicUser(user, state), token });
+}
+
+// Entfernt ein Konto mit allem, was dazugehoert: Inserate (mit Bildern),
+// Nachrichten von und an das Konto und Meldungen ueber das Konto. Meldungen,
+// die das Konto selbst geschickt hat, bleiben ohne Absender erhalten.
+// Gibt die Bild-Adressen zurueck, die nach dem Speichern geloescht werden.
+function removeAccount(state, username) {
+  const images = state.listings.filter(l => l.ownerUsername === username).flatMap(l => l.images || []);
+  const removedListings = new Set(state.listings.filter(l => l.ownerUsername === username).map(l => l.id));
+  state.users = state.users.filter(u => u.username !== username);
+  state.listings = state.listings.filter(l => l.ownerUsername !== username);
+  state.messages = state.messages.filter(m => m.from !== username && m.to !== username);
+  state.reports = state.reports.filter(r => r.reportedUsername !== username &&
+    !(r.kind === 'listing' && removedListings.has(r.listingId)));
+  for (const report of state.reports) {
+    if (report.reporter === username) report.reporter = null;
+  }
+  endSessionsOf(username);
+  return images;
 }
 
 function endSessionsOf(username) {
@@ -318,7 +354,10 @@ app.post('/api/login', limitAccessAttempts, async (req, res, next) => {
     if (user.status === 'pending') {
       return res.status(403).json({ error: 'Dein Konto wurde noch nicht freigeschaltet. Bitte warte, bis ein Admin es freigibt.' });
     }
-    startSession(res, user, latest);
+    const fresh = latest.users.find(u => u.username === username);
+    fresh.lastLoginAt = Date.now();
+    writeState(latest);
+    startSession(res, fresh, latest);
   } catch (error) {
     next(error);
   }
@@ -544,6 +583,43 @@ app.put('/api/admin/user-password', requireAuth, requireAdmin, async (req, res, 
   } catch (error) {
     next(error);
   }
+});
+
+// ---------- Konto loeschen ----------
+app.delete('/api/account', requireAuth, async (req, res, next) => {
+  const { password } = req.body || {};
+  if (typeof password !== 'string' || !password) {
+    return res.status(400).json({ error: 'Bitte gib zur Bestätigung dein Passwort ein.' });
+  }
+  try {
+    const user = currentUser(req, readState());
+    if (!user) return res.status(401).json({ error: 'Nicht eingeloggt.' });
+    if (user.admin === true) {
+      return res.status(403).json({ error: 'Admin-Konten werden in der Verwaltung von einem anderen Admin entfernt.' });
+    }
+    if (!await bcrypt.compare(password, user.passwordHash)) {
+      return res.status(403).json({ error: 'Das Passwort ist falsch.' });
+    }
+    const state = readState();
+    if (!state.users.some(u => u.username === user.username)) return res.json({ ok: true });
+    const images = removeAccount(state, user.username);
+    writeState(state);
+    deleteImages(images);
+    res.json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.delete('/api/admin/users/:username', requireAuth, requireAdmin, (req, res) => {
+  const state = readState();
+  if (!state.users.some(u => u.username === req.params.username && u.admin !== true)) {
+    return res.status(404).json({ error: 'Nutzerkonto nicht gefunden.' });
+  }
+  const images = removeAccount(state, req.params.username);
+  writeState(state);
+  deleteImages(images);
+  res.json({ ok: true });
 });
 
 // ---------- Logout ----------
@@ -862,6 +938,49 @@ if (process.env.ADMIN_PASSWORD && !initialState.users.some(u => u.admin === true
   });
 }
 writeState(initialState);
+
+// ---------- Aufraeumjob ----------
+// Entfernt regelmaessig abgelaufene Inserate, alte Nachrichten, inaktive und
+// nie freigeschaltete Konten, alte erledigte Meldungen und verwaiste Bilder.
+function runCleanup() {
+  try {
+    const now = Date.now();
+    const state = readState();
+    const before = JSON.stringify(state);
+    const images = [];
+    for (const user of [...state.users]) {
+      if (user.admin === true) continue;
+      const expired = user.status === 'pending'
+        ? now - (user.createdAt ?? user.lastLoginAt) > RETENTION.pendingUsers
+        : now - user.lastLoginAt > RETENTION.inactiveUsers;
+      if (expired) images.push(...removeAccount(state, user.username));
+    }
+    const oldListings = state.listings.filter(l => now - l.createdAt > RETENTION.listings);
+    images.push(...oldListings.flatMap(l => l.images || []));
+    const oldIds = new Set(oldListings.map(l => l.id));
+    state.listings = state.listings.filter(l => !oldIds.has(l.id));
+    state.messages = state.messages.filter(m => now - m.createdAt <= RETENTION.messages);
+    state.reports = state.reports.filter(r => r.status === 'open' ||
+      now - (r.resolvedAt ?? r.createdAt) <= RETENTION.reports);
+    for (const user of state.users) {
+      for (const kind of Object.keys(user.activity)) {
+        user.activity[kind] = user.activity[kind].filter(time => now - time < DAY);
+      }
+    }
+    if (JSON.stringify(state) !== before) writeState(state);
+    deleteImages(images);
+    // Bilder, die zu keinem Inserat (mehr) gehoeren, z. B. nach einem Absturz.
+    const referenced = new Set(state.listings.flatMap(l => l.images || []).map(url => path.basename(String(url))));
+    for (const file of fs.readdirSync(UPLOAD_DIR)) {
+      const full = path.join(UPLOAD_DIR, file);
+      if (!referenced.has(file) && now - fs.statSync(full).mtimeMs > HOUR) fs.rmSync(full, { force: true });
+    }
+  } catch (error) {
+    console.error('Aufräumen fehlgeschlagen:', error);
+  }
+}
+runCleanup();
+setInterval(runCleanup, CLEANUP_INTERVAL).unref();
 
 app.listen(PORT, () => {
   console.log(`SchoolSupply läuft auf http://localhost:${PORT}`);
