@@ -932,7 +932,7 @@ function decodeImages(images) {
   if (!Array.isArray(images) || images.length > MAX_IMAGES) {
     throw Object.assign(new Error(`Höchstens ${MAX_IMAGES} Bilder pro Inserat.`), { status: 400, expose: true });
   }
-  const decoded = images.map(dataUrl => {
+  return images.map(dataUrl => {
     const match = typeof dataUrl === 'string' && /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
     const type = match && IMAGE_TYPES[match[1]];
     const bytes = match && Buffer.from(match[2], 'base64');
