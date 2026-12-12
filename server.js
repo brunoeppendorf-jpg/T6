@@ -96,7 +96,24 @@ app.use('/uploads', (req, res, next) => {
 }, express.static(UPLOAD_DIR, { fallthrough: false, maxAge: '7d', index: false }));
 
 // ---------- Sessions (einfaches Token-System, nur im Arbeitsspeicher) ----------
+// token -> { username, expiresAt }. Eine Anmeldung gilt hoechstens 7 Tage,
+// danach (oder nach einem Server-Neustart) muss man sich neu anmelden.
+const SESSION_LIFETIME = 7 * 24 * 60 * 60 * 1000;
 const sessions = new Map();
+
+function sessionFor(token) {
+  const session = token && sessions.get(token);
+  if (!session) return null;
+  if (session.expiresAt <= Date.now()) {
+    sessions.delete(token);
+    return null;
+  }
+  return session;
+}
+
+setInterval(() => {
+  for (const token of sessions.keys()) sessionFor(token);
+}, 60 * 60 * 1000).unref();
 
 function makeToken() {
   return crypto.randomBytes(32).toString('hex');
@@ -105,11 +122,11 @@ function makeToken() {
 function requireAuth(req, res, next) {
   const auth = req.headers.authorization || '';
   const token = auth.startsWith('Bearer ') ? auth.slice(7) : null;
-  const username = token && sessions.get(token);
-  if (!username) {
-    return res.status(401).json({ error: 'Nicht eingeloggt.' });
+  const session = sessionFor(token);
+  if (!session) {
+    return res.status(401).json({ error: 'Nicht eingeloggt oder Sitzung abgelaufen. Bitte melde dich erneut an.' });
   }
-  req.username = username;
+  req.username = session.username;
   next();
 }
 
@@ -228,8 +245,9 @@ function requireAdmin(req, res, next) {
 
 function startSession(res, user, state) {
   const token = makeToken();
-  sessions.set(token, user.username);
-  res.json({ user: publicUser(user, state), token });
+  const expiresAt = Date.now() + SESSION_LIFETIME;
+  sessions.set(token, { username: user.username, expiresAt });
+  res.json({ user: publicUser(user, state), token, expiresAt });
 }
 
 // Entfernt ein Konto mit allem, was dazugehoert: Inserate (mit Bildern),
@@ -252,8 +270,8 @@ function removeAccount(state, username) {
 }
 
 function endSessionsOf(username) {
-  for (const [token, signedInUsername] of sessions) {
-    if (signedInUsername === username) sessions.delete(token);
+  for (const [token, session] of sessions) {
+    if (session.username === username) sessions.delete(token);
   }
 }
 
