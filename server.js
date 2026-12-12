@@ -10,6 +10,17 @@ const fs = require('fs');
 const path = require('path');
 
 const app = express();
+// Laeuft die App hinter einem Reverse Proxy (Caddy, nginx, Hosting-Plattform),
+// gibt TRUST_PROXY an, wie vielen Proxys die Absenderadresse geglaubt wird.
+// Nur so erkennt der Schutz gegen zu viele Anmeldeversuche die echte Adresse
+// jeder Person, statt alle gemeinsam zu sperren.
+if (process.env.TRUST_PROXY) {
+  const hops = Number(process.env.TRUST_PROXY);
+  if (!Number.isInteger(hops) || hops < 1 || hops > 10) {
+    throw new Error('TRUST_PROXY muss die Anzahl der Proxys sein, z. B. TRUST_PROXY=1.');
+  }
+  app.set('trust proxy', hops);
+}
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, 'data'));
 const DATA_FILE = path.join(DATA_DIR, 'state.json');
 const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
