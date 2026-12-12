@@ -6,6 +6,7 @@ Google Fonts oder CDNs) – alles läuft auf eurem eigenen Server.
 
 Eine Schritt-für-Schritt-Anleitung für einen eigenen Server mit Domain,
 **HTTPS über Caddy** und **täglichen Backups** steht in [HOSTING.md](HOSTING.md).
+Für den Betrieb bei **Render** siehe [RENDER.md](RENDER.md).
 
 ## Was du brauchst
 
@@ -162,6 +163,8 @@ vorgetäuschten Absenderadresse umgehen.
 
 Siehe [HOSTING.md](HOSTING.md): eigener Server, PM2, HTTPS mit Caddy,
 Firewall, tägliche Backups und Updates.
+
+Oder bei Render (ohne eigenen Server): siehe [RENDER.md](RENDER.md) und `render.yaml`.
 
 ## Wichtig zu wissen
 

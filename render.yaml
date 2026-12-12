@@ -1,0 +1,32 @@
+# Render Blueprint für SchoolSupply – Anleitung siehe RENDER.md
+services:
+  - type: web
+    name: schoolsupply
+    runtime: node
+    region: frankfurt
+    # Eine Persistent Disk gibt es nur auf bezahlten Plänen.
+    # Ohne Disk gehen alle Daten bei jedem Neustart verloren.
+    plan: starter
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/schools
+    autoDeploy: true
+    disk:
+      name: schoolsupply-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: DATA_DIR
+        value: /var/data
+      - key: TRUST_PROXY
+        value: "1"
+      - key: NODE_VERSION
+        value: "22"
+      # Werden beim ersten Anlegen im Dashboard abgefragt (nicht im Repository speichern!).
+      # Nach der ersten Anmeldung als Admin bei Render wieder löschen.
+      - key: ADMIN_USERNAME
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: ADMIN_NAME
+        sync: false
