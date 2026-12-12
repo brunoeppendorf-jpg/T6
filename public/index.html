@@ -221,9 +221,10 @@ header{display:flex;align-items:center;justify-content:space-between;gap:20px;fl
 
     <div class="auth-form" id="registerForm">
       <label for="rName">Vorname</label>
-      <input type="text" id="rName" placeholder="z. B. Jonas">
+      <input type="text" id="rName" placeholder="z. B. Jonas" maxlength="30" autocomplete="given-name">
       <label for="rKlasse">Klasse</label>
-      <input type="text" id="rKlasse" placeholder="z. B. 10/2">
+      <input type="text" id="rKlasse" placeholder="z. B. 10/2" maxlength="10">
+      <div class="auth-hint">Andere sehen von dir nur Vorname und Klasse – bitte keinen Nachnamen angeben.</div>
       <label for="rUsername">Nutzername</label>
       <input type="text" id="rUsername" placeholder="Frei wählbar, z. B. jonas.k" maxlength="30" autocomplete="username">
       <div class="auth-hint" style="margin-top:6px;">3–30 Zeichen: Buchstaben a–z, Ziffern, Punkt, Bindestrich, Unterstrich.</div>
@@ -851,9 +852,10 @@ function renderGrid(){
 
 function openDetail(l){
   const modal = document.getElementById('detailModal');
-  const isOwnListing = l.ownerUsername && l.ownerUsername === currentUser.username;
+  const isSeed = String(l.id).startsWith('seed');
+  const isOwnListing = l.mine === true;
   // Admins gehoeren zu keiner Schule und schreiben keine Nachrichten.
-  const canMessage = l.ownerUsername && !isOwnListing && !currentUser.admin;
+  const canMessage = !isSeed && !isOwnListing && !currentUser.admin;
   const images = l.images || [];
   modal.innerHTML = `
     <button class="close" onclick="document.getElementById('detailOverlay').classList.remove('show')">✕</button>
@@ -867,7 +869,7 @@ function openDetail(l){
     <label>Kontakt</label>
     <div style="font-weight:700;">${escapeHtml(l.contact)}</div>
     ${isOwnListing ? '<div class="tagline" style="margin-top:14px;">Das ist dein eigenes Inserat.</div>' : ''}
-    ${currentUser.admin && l.ownerUsername ? `<div class="actions"><button class="btn small secondary" id="adminDeleteListing">Inserat als Admin löschen</button></div>` : ''}
+    ${currentUser.admin && !isSeed ? `<div class="actions"><button class="btn small secondary" id="adminDeleteListing">Inserat als Admin löschen</button></div>` : ''}
     ${canMessage ? `
       <label for="msgText" style="margin-top:14px;">Nachricht an ${escapeHtml(l.contact)}</label>
       <textarea id="msgText" placeholder="Hallo, ist das noch verfügbar?"></textarea>
@@ -894,7 +896,7 @@ function openDetail(l){
       const text = document.getElementById('msgText').value.trim();
       if(!text){ showToast('Bitte eine Nachricht schreiben.'); return; }
       try{
-        await sendMessage(l.id, l.ownerUsername, text);
+        await sendMessage(l.id, undefined, text);
         document.getElementById('detailOverlay').classList.remove('show');
         showToast('Nachricht gesendet 📨');
       }catch(e){
@@ -909,7 +911,7 @@ function openDetail(l){
 function renderProfile(){
   document.getElementById('profileWho').textContent = `${currentUser.name}, ${currentUser.klasse} (${currentUser.username})` +
     (currentUser.schoolName ? ' · ' + currentUser.schoolName : '');
-  const mine = listings.filter(l=> l.ownerUsername === currentUser.username);
+  const mine = listings.filter(l=> l.mine === true);
   const listEl = document.getElementById('myListingsList');
   listEl.innerHTML = '';
   if(mine.length === 0){
@@ -1310,7 +1312,7 @@ function syncMessages(messages){
   const before = [...allMessages.values()].map(messageState).sort().join();
   const after = messages.map(messageState).sort().join();
   const firstSync = knownMessageIds === null;
-  const incoming = firstSync ? [] : messages.filter(m => !knownMessageIds.has(m.id) && m.to === currentUser.username);
+  const incoming = firstSync ? [] : messages.filter(m => !knownMessageIds.has(m.id) && !m.mine);
   knownMessageIds = new Set(messages.map(m => m.id));
   if(before === after) return;
   allMessages.clear();
@@ -1323,7 +1325,7 @@ function syncMessages(messages){
   if(notify.length){
     const latest = notify[notify.length - 1];
     const label = notify.length === 1
-      ? `📨 Neue Nachricht von ${latest.fromName} – zum Öffnen tippen`
+      ? `📨 Neue Nachricht von ${latest.partnerName} – zum Öffnen tippen`
       : `📨 ${notify.length} neue Nachrichten – zum Öffnen tippen`;
     showToast(label, ()=> openMessages(notify.length === 1 ? conversationKey(latest) : null), 6000);
   }
@@ -1337,7 +1339,7 @@ function refreshMessagesView(){
   else renderInbox();
 }
 
-function isUnread(m){ return m.to === currentUser.username && !m.read; }
+function isUnread(m){ return !m.mine && !m.read; }
 
 function updateUnreadBadge(){
   const badge = document.getElementById('unreadBadge');
@@ -1400,8 +1402,7 @@ async function deleteThread(key){
 }
 
 function conversationKey(m){
-  const other = m.from === currentUser.username ? m.to : m.from;
-  return JSON.stringify([m.listingId, other]);
+  return JSON.stringify([m.listingId, m.partner]);
 }
 
 function threadMessages(key){
@@ -1432,7 +1433,7 @@ function renderInbox(){
   body.innerHTML = '';
   convos.forEach(({ last: m, unread })=>{
     const key = conversationKey(m);
-    const otherName = m.from === currentUser.username ? m.toName : m.fromName;
+    const otherName = m.partnerName;
     const row = document.createElement('div');
     row.className = 'profile-btn' + (unread ? ' unread' : '');
     row.innerHTML = `
@@ -1454,19 +1455,19 @@ function renderThreadMessages(scrollToEnd = false){
   const nearEnd = history.scrollHeight - history.scrollTop - history.clientHeight < 40;
   const previousTop = history.scrollTop;
   history.innerHTML = threadMessages(activeThread).map(m => {
-    const mine = m.from === currentUser.username;
+    const mine = m.mine;
     return `<div class="chat-message${mine ? ' mine' : ''}"><div class="chat-bubble">${escapeHtml(m.text)}</div></div>`;
   }).join('');
   history.scrollTop = scrollToEnd || nearEnd ? history.scrollHeight : previousTop;
 }
 
 function openThread(key){
-  const [listingId, otherUsername] = JSON.parse(key);
+  const [listingId, partnerId] = JSON.parse(key);
   const [first] = threadMessages(key);
   if(!first){ renderInbox(); return; }
   activeThread = key;
   markThreadRead(key);
-  const otherName = first.from === currentUser.username ? first.toName : first.fromName;
+  const otherName = first.partnerName;
   document.getElementById('messagesTitle').innerHTML = `<button class="btn link" id="backToInbox">← Zurück</button> ${escapeHtml(otherName)}`;
 
   messagesBody.innerHTML = `
@@ -1480,7 +1481,7 @@ function openThread(key){
     <button type="button" class="link-report" id="reportThreadBtn">Person melden</button>
   `;
   document.getElementById('reportThreadBtn').onclick = ()=>
-    openReport({ listingId, user: otherUsername }, `${otherName} (Unterhaltung zu „${first.listingTitle}“)`);
+    openReport({ listingId, user: partnerId }, `${otherName} (Unterhaltung zu „${first.listingTitle}“)`);
   renderThreadMessages(true);
   document.getElementById('backToInbox').onclick = renderInbox;
   document.getElementById('deleteThreadBtn').onclick = ()=> deleteThread(key);
@@ -1491,7 +1492,7 @@ function openThread(key){
     if(!draft.trim()) return;
     send.disabled = true;
     try{
-      await sendMessage(listingId, otherUsername, draft);
+      await sendMessage(listingId, partnerId, draft);
       if(reply.value === draft) reply.value = '';
       if(reply.isConnected && messagesOverlay.classList.contains('show')) {
         const history = document.getElementById('chatHistory');

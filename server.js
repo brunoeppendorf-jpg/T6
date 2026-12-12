@@ -30,6 +30,9 @@ const DEFAULT_SCHOOL = { id: 'sportschule-halle', name: 'Sportschule Halle' };
 const ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'bruno-eppendorf';
 // Nutzernamen duerfen nur unbedenkliche Zeichen enthalten (kein HTML, keine Leerzeichen).
 const USERNAME_PATTERN = /^[a-z0-9._-]{3,30}$/i;
+// Datensparsamkeit: nur ein Vorname (ein Wort) und eine kurze Klassenangabe.
+const FIRST_NAME_PATTERN = /^[\p{L}][\p{L}'-]{0,29}$/u;
+const KLASSE_PATTERN = /^[\p{L}\p{N}][\p{L}\p{N} ./-]{0,9}$/u;
 const MAX_IMAGES = 4;
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 // ---------- Spam-Limits ----------
@@ -154,7 +157,13 @@ function readState() {
     state.schools = [{ ...DEFAULT_SCHOOL, passwordHash: state.schoolPasswordHash || null }];
     delete state.schoolPasswordHash;
   }
+  let needsWrite = false;
   for (const user of state.users) {
+    // Zufaellige, oeffentliche Kennung: andere sehen nie den Nutzernamen.
+    if (!user.publicId) {
+      user.publicId = newPublicId();
+      needsWrite = true;
+    }
     // Konten von vor der Freischaltungs-Pflicht gelten als freigeschaltet.
     user.status ??= 'active';
     // Fuer die Loeschfrist inaktiver Konten: aeltere Konten zaehlen ab jetzt.
@@ -171,7 +180,69 @@ function readState() {
     listing.school ??= DEFAULT_SCHOOL.id;
     listing.images ??= [];
   }
+  // Neu vergebene Kennungen muessen sofort gespeichert werden, sonst bekaeme
+  // dasselbe Konto beim naechsten Lesen eine andere.
+  if (needsWrite) writeState(state);
   return state;
+}
+
+function newPublicId() {
+  return 'u' + crypto.randomBytes(9).toString('hex');
+}
+
+// ---------- Datensparsamkeit ----------
+// Anderen wird nur Vorname und Klasse gezeigt. Steht im Namensfeld mehr als ein
+// Wort (aeltere Konten), wird nur das erste Wort angezeigt.
+function displayName(user) {
+  return String(user.name || '').trim().split(/\s+/)[0] || 'Unbekannt';
+}
+
+function contactOf(user) {
+  return user ? `${displayName(user)}, ${user.klasse}` : 'Gelöschtes Konto';
+}
+
+function userByPublicId(state, publicId) {
+  return typeof publicId === 'string' ? state.users.find(u => u.publicId === publicId) : undefined;
+}
+
+// Was andere ueber ein Inserat erfahren: kein Nutzername, nur Vorname und Klasse.
+function listingView(listing, viewer, state) {
+  const owner = state.users.find(u => u.username === listing.ownerUsername);
+  const view = {
+    id: listing.id,
+    title: listing.title,
+    category: listing.category,
+    price: listing.price,
+    condition: listing.condition,
+    grade: listing.grade,
+    emoji: listing.emoji,
+    desc: listing.desc,
+    images: listing.images,
+    createdAt: listing.createdAt,
+    contact: contactOf(owner),
+    mine: listing.ownerUsername === viewer.username,
+  };
+  if (viewer.admin === true) {
+    view.schoolName = state.schools.find(s => s.id === listing.school)?.name || '';
+    view.ownerUsername = listing.ownerUsername;
+  }
+  return view;
+}
+
+function messageView(message, viewer, state) {
+  const mine = message.from === viewer.username;
+  const partner = state.users.find(u => u.username === (mine ? message.to : message.from));
+  return {
+    id: message.id,
+    listingId: message.listingId,
+    listingTitle: message.listingTitle,
+    mine,
+    partner: partner ? partner.publicId : null,
+    partnerName: contactOf(partner),
+    text: message.text,
+    read: message.read === true,
+    createdAt: message.createdAt,
+  };
 }
 
 function writeState(state) {
@@ -313,6 +384,12 @@ app.post('/api/register', limitRegistrations, limitAccessAttempts, async (req, r
   if (![username, name, klasse].every(value => typeof value === 'string' && value === value.trim() && value.length && value.length <= 60)) {
     return res.status(400).json({ error: 'Bitte alle Felder ausfüllen (jeweils höchstens 60 Zeichen).' });
   }
+  if (!FIRST_NAME_PATTERN.test(name)) {
+    return res.status(400).json({ error: 'Bitte nur deinen Vornamen angeben (ein Wort, höchstens 30 Zeichen, z. B. „Anna-Lena“).' });
+  }
+  if (!KLASSE_PATTERN.test(klasse)) {
+    return res.status(400).json({ error: 'Bitte nur deine Klasse angeben, z. B. „7b“ oder „10/2“ (höchstens 10 Zeichen).' });
+  }
   if (!USERNAME_PATTERN.test(username)) {
     return res.status(400).json({ error: 'Der Nutzername darf nur a–z, Ziffern, Punkt, Bindestrich und Unterstrich enthalten (3–30 Zeichen).' });
   }
@@ -334,7 +411,10 @@ app.post('/api/register', limitRegistrations, limitAccessAttempts, async (req, r
       return res.status(409).json({ error: 'Dieser Nutzername ist schon vergeben.' });
     }
     // Neue Konten muessen erst von einem Admin freigeschaltet werden.
-    const user = { username, passwordHash, name, klasse, school: school.id, status: 'pending', createdAt: Date.now() };
+    const user = {
+      username, passwordHash, name, klasse, school: school.id,
+      publicId: newPublicId(), status: 'pending', createdAt: Date.now(),
+    };
     state.users.push(user);
     writeState(state);
     res.status(201).json({
@@ -449,6 +529,10 @@ app.post('/api/reports', requireAuth, (req, res) => {
   let kind;
   let reportedUsername;
   let excerpt = [];
+  const partnerUser = partner === undefined ? undefined : userByPublicId(state, partner);
+  if (partner !== undefined && !partnerUser) {
+    return res.status(404).json({ error: 'Unterhaltung nicht gefunden.' });
+  }
   if (partner === undefined) {
     if (listing.ownerUsername === reporter.username) {
       return res.status(400).json({ error: 'Du kannst dein eigenes Inserat nicht melden.' });
@@ -456,14 +540,14 @@ app.post('/api/reports', requireAuth, (req, res) => {
     kind = 'listing';
     reportedUsername = listing.ownerUsername;
   } else {
-    const conversation = conversationMessages(state, reporter.username, listing.id, partner);
-    if (typeof partner !== 'string' || !conversation.length) {
+    const conversation = conversationMessages(state, reporter.username, listing.id, partnerUser.username);
+    if (!conversation.length) {
       return res.status(404).json({ error: 'Unterhaltung nicht gefunden.' });
     }
     kind = 'conversation';
-    reportedUsername = partner;
+    reportedUsername = partnerUser.username;
     // Der Admin sieht nur die letzten Nachrichten der gemeldeten Person an dich.
-    excerpt = conversation.filter(m => m.from === partner).slice(-5)
+    excerpt = conversation.filter(m => m.from === partnerUser.username).slice(-5)
       .map(m => ({ text: m.text, createdAt: m.createdAt }));
   }
   if (state.reports.some(r => r.status === 'open' && r.reporter === reporter.username &&
@@ -728,12 +812,7 @@ app.get('/api/listings', requireAuth, (req, res) => {
   const blocked = new Set(state.users.filter(u => u.status === 'blocked').map(u => u.username));
   const listings = user.admin === true ? state.listings
     : state.listings.filter(l => l.school === user.school && !blocked.has(l.ownerUsername));
-  res.json({
-    listings: listings.map(l => ({
-      ...l,
-      schoolName: state.schools.find(s => s.id === l.school)?.name || '',
-    })),
-  });
+  res.json({ listings: listings.map(l => listingView(l, user, state)) });
 });
 
 app.post('/api/listings', requireAuth, (req, res, next) => {
@@ -779,12 +858,11 @@ app.post('/api/listings', requireAuth, (req, res, next) => {
     images: imageUrls,
     school: owner.school,
     ownerUsername: owner.username,
-    contact: `${owner.name}, ${owner.klasse}`,
     createdAt: Date.now(),
   };
   state.listings.push(listing);
   writeState(state);
-  res.json({ listing });
+  res.json({ listing: listingView(listing, owner, state) });
 });
 
 app.delete('/api/listings/:id', requireAuth, (req, res) => {
@@ -825,9 +903,9 @@ function conversationMessages(state, username, listingId, other) {
 
 app.get('/api/messages', requireAuth, (req, res) => {
   const state = readState();
-  res.json({
-    messages: visibleMessages(state, req.username).map(({ hiddenFor, ...m }) => ({ ...m, read: m.read === true })),
-  });
+  const viewer = currentUser(req, state);
+  if (!viewer) return res.status(401).json({ error: 'Nicht eingeloggt.' });
+  res.json({ messages: visibleMessages(state, req.username).map(m => messageView(m, viewer, state)) });
 });
 
 app.post('/api/messages', requireAuth, (req, res) => {
@@ -844,21 +922,26 @@ app.post('/api/messages', requireAuth, (req, res) => {
   if (!fromUser) return res.status(401).json({ error: 'Nicht eingeloggt.' });
   // Erlaubt sind nur zwei Wege: an den Besitzer des Inserats schreiben, oder
   // als Besitzer jemandem antworten, der zu diesem Inserat schon geschrieben hat.
+  // "to" ist die oeffentliche Kennung des Gespraechspartners.
+  const addressed = to === undefined || to === null ? undefined : userByPublicId(state, to)?.username;
+  if (to !== undefined && to !== null && !addressed) {
+    return res.status(404).json({ error: 'Empfänger nicht gefunden.' });
+  }
   let recipientUsername;
   if (listing.ownerUsername !== fromUser.username) {
-    if (to !== undefined && to !== null && to !== listing.ownerUsername) {
+    if (addressed !== undefined && addressed !== listing.ownerUsername) {
       return res.status(403).json({ error: 'Du kannst zu diesem Inserat nur dem Anbieter schreiben.' });
     }
     recipientUsername = listing.ownerUsername;
   } else {
-    if (typeof to !== 'string' || !to) {
+    if (!addressed || addressed === fromUser.username) {
       return res.status(400).json({ error: 'Du kannst dir nicht selbst schreiben.' });
     }
-    const wroteFirst = state.messages.some(m => m.listingId === listing.id && m.from === to && m.to === fromUser.username);
+    const wroteFirst = state.messages.some(m => m.listingId === listing.id && m.from === addressed && m.to === fromUser.username);
     if (!wroteFirst) {
       return res.status(403).json({ error: 'Du kannst nur Personen antworten, die dir zu diesem Inserat geschrieben haben.' });
     }
-    recipientUsername = to;
+    recipientUsername = addressed;
   }
   const toUser = state.users.find(u => u.username === recipientUsername);
   if (!toUser || toUser.status !== 'active') {
@@ -877,31 +960,31 @@ app.post('/api/messages', requireAuth, (req, res) => {
     listingId: listing.id,
     listingTitle: listing.title,
     from: fromUser.username,
-    fromName: `${fromUser.name}, ${fromUser.klasse}`,
     to: toUser.username,
-    toName: `${toUser.name}, ${toUser.klasse}`,
     text: String(text).trim().slice(0, 2000),
     read: false,
     createdAt: Date.now(),
   };
   state.messages.push(message);
   writeState(state);
-  res.json({ message });
+  res.json({ message: messageView(message, fromUser, state) });
 });
 
-function conversationRequest(req, res) {
+// "other" ist die oeffentliche Kennung des Gespraechspartners.
+function conversationRequest(req, res, state) {
   const { listingId, other } = req.body || {};
-  if (typeof listingId !== 'string' || typeof other !== 'string') {
-    res.status(400).json({ error: 'Unterhaltung fehlt.' });
+  const partner = userByPublicId(state, other);
+  if (typeof listingId !== 'string' || !partner) {
+    res.status(404).json({ error: 'Unterhaltung nicht gefunden.' });
     return null;
   }
-  return { listingId, other };
+  return { listingId, other: partner.username };
 }
 
 app.post('/api/messages/read', requireAuth, (req, res) => {
-  const convo = conversationRequest(req, res);
-  if (!convo) return;
   const state = readState();
+  const convo = conversationRequest(req, res, state);
+  if (!convo) return;
   let changed = false;
   for (const m of conversationMessages(state, req.username, convo.listingId, convo.other)) {
     if (m.to === req.username && m.read !== true) {
@@ -914,9 +997,9 @@ app.post('/api/messages/read', requireAuth, (req, res) => {
 });
 
 app.post('/api/messages/hide', requireAuth, (req, res) => {
-  const convo = conversationRequest(req, res);
-  if (!convo) return;
   const state = readState();
+  const convo = conversationRequest(req, res, state);
+  if (!convo) return;
   for (const m of conversationMessages(state, req.username, convo.listingId, convo.other)) {
     m.hiddenFor = [...new Set([...(m.hiddenFor || []), req.username])];
     if (m.to === req.username) m.read = true;
