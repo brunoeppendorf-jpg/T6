@@ -587,7 +587,7 @@ async function adminRequest(method, path, payload){
   const data = await response.json().catch(()=>({}));
   if(authToken !== token) throw new Error('Abgemeldet.');
   if(response.status === 401){
-    leaveApp('Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.');
+    leaveApp('Du wurdest abgemeldet (Sitzung abgelaufen oder beendet). Bitte melde dich erneut an.');
     throw new Error('Abgemeldet.');
   }
   if(!response.ok) throw new Error(data.error || 'Das hat nicht geklappt.');
@@ -899,7 +899,7 @@ async function fetchMessages(){
       signal: AbortSignal.timeout(10000)
     });
     if(r.status === 401 && authToken === token){
-      leaveApp('Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.');
+      leaveApp('Du wurdest abgemeldet (Sitzung abgelaufen oder beendet). Bitte melde dich erneut an.');
       return;
     }
     if(!r.ok) return;
