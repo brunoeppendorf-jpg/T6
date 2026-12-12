@@ -189,10 +189,10 @@ header{display:flex;align-items:center;justify-content:space-between;gap:20px;fl
 
     <section id="adminLogin" hidden>
       <h2>Admin-Login</h2>
-      <div class="tagline">Bruno Eppendorf</div>
+      <div class="tagline">Nur für Admins der Schulbörse.</div>
       <form id="adminLoginForm">
         <label for="adminUsername">Admin-Nutzername</label>
-        <input id="adminUsername" value="bruno-eppendorf" autocomplete="username" required>
+        <input id="adminUsername" autocomplete="username" required>
         <label for="adminPassword">Admin-Passwort</label>
         <input type="password" id="adminPassword" autocomplete="current-password" required>
         <div class="field-error" id="adminLoginError" role="status"></div>
@@ -323,6 +323,31 @@ header{display:flex;align-items:center;justify-content:space-between;gap:20px;fl
     <div class="admin-block">
       <h3>Meldungen</h3>
       <div id="adminReports"></div>
+    </div>
+
+    <div class="admin-block">
+      <h3>Admins</h3>
+      <div id="adminAdmins"></div>
+      <form id="addAdminForm">
+        <h4>Weiteren Admin anlegen</h4>
+        <label for="newAdminName">Name</label>
+        <input id="newAdminName" maxlength="60" autocomplete="off" required>
+        <label for="newAdminUsername">Nutzername</label>
+        <input id="newAdminUsername" maxlength="30" autocomplete="off" required>
+        <label for="newAdminPassword">Passwort (mindestens 11 Zeichen)</label>
+        <input type="password" id="newAdminPassword" minlength="11" autocomplete="new-password" required>
+        <div class="actions"><button class="btn">Admin anlegen</button></div>
+        <p class="admin-status" role="status"></p>
+      </form>
+      <form id="ownPasswordForm">
+        <h4>Eigenes Passwort ändern</h4>
+        <label for="ownCurrentPassword">Aktuelles Passwort</label>
+        <input type="password" id="ownCurrentPassword" autocomplete="current-password" required>
+        <label for="ownNewPassword">Neues Passwort (mindestens 11 Zeichen)</label>
+        <input type="password" id="ownNewPassword" minlength="11" autocomplete="new-password" required>
+        <div class="actions"><button class="btn">Passwort ändern</button></div>
+        <p class="admin-status" role="status"></p>
+      </form>
     </div>
 
     <div class="admin-block">
@@ -767,7 +792,8 @@ function leaveApp(reason){
   clearInterval(messagePoll);
   allMessages.clear();
   document.querySelectorAll('.overlay.show').forEach(overlay => overlay.classList.remove('show'));
-  document.getElementById('addSchoolForm').reset();
+  document.querySelectorAll('#adminOverlay form').forEach(form => form.reset());
+  document.querySelectorAll('#adminOverlay [role="status"]').forEach(el => { el.textContent = ''; });
   document.getElementById('adminSchools').replaceChildren();
   document.getElementById('adminUsers').replaceChildren();
   adminData = null;
@@ -1041,6 +1067,7 @@ async function loadAdmin(){
   try{
     adminData = await adminRequest('GET', 'overview');
     renderAdminReports();
+    renderAdminAdmins();
     renderAdminSchools();
     renderAdminPending();
     renderAdminUsers();
@@ -1099,6 +1126,54 @@ function renderAdminReports(){
     container.appendChild(row);
   });
 }
+
+function renderAdminAdmins(){
+  const container = document.getElementById('adminAdmins');
+  container.replaceChildren();
+  adminData.admins.forEach(admin => {
+    const row = document.createElement('div');
+    row.className = 'admin-row';
+    row.innerHTML = `
+      <div>
+        <div class="name">${escapeHtml(admin.name)}${admin.self ? ' <span class="pill">du</span>' : ''}</div>
+        <div class="klasse">${escapeHtml(admin.username)}</div>
+      </div>
+      ${admin.self ? '' : '<button class="btn small secondary">Entfernen</button>'}`;
+    const remove = row.querySelector('button');
+    if(remove) adminAction(remove, 'DELETE', 'admins/' + encodeURIComponent(admin.username),
+      'Admin entfernt.', `Admin „${admin.username}“ entfernen?`);
+    container.appendChild(row);
+  });
+}
+
+function setupAdminForm(formId, method, path, payload, success){
+  const form = document.getElementById(formId);
+  form.onsubmit = async event =>{
+    event.preventDefault();
+    const status = form.querySelector('[role="status"]');
+    event.submitter.disabled = true;
+    status.textContent = '';
+    try{
+      await adminRequest(method, path, payload());
+      form.reset();
+      status.textContent = success;
+      if(formId === 'addAdminForm') await loadAdmin();
+    }catch(e){
+      status.textContent = e.message;
+    }finally{
+      event.submitter.disabled = false;
+    }
+  };
+}
+setupAdminForm('addAdminForm', 'POST', 'admins', ()=> ({
+  name: document.getElementById('newAdminName').value.trim(),
+  username: document.getElementById('newAdminUsername').value.trim(),
+  password: document.getElementById('newAdminPassword').value,
+}), 'Admin angelegt. Bitte Nutzername und Passwort sicher weitergeben.');
+setupAdminForm('ownPasswordForm', 'PUT', 'own-password', ()=> ({
+  currentPassword: document.getElementById('ownCurrentPassword').value,
+  newPassword: document.getElementById('ownNewPassword').value,
+}), 'Dein Passwort wurde geändert.');
 
 function renderAdminPending(){
   const container = document.getElementById('adminPending');

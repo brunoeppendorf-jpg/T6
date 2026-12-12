@@ -27,7 +27,6 @@ const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
 const PORT = process.env.PORT || 3000;
 const SALT_ROUNDS = 12;
 const DEFAULT_SCHOOL = { id: 'sportschule-halle', name: 'Sportschule Halle' };
-const ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'bruno-eppendorf';
 // Nutzernamen duerfen nur unbedenkliche Zeichen enthalten (kein HTML, keine Leerzeichen).
 const USERNAME_PATTERN = /^[a-z0-9._-]{3,30}$/i;
 // Datensparsamkeit: nur ein Vorname (ein Wort) und eine kurze Klassenangabe.
@@ -399,8 +398,7 @@ app.post('/api/register', limitRegistrations, limitAccessAttempts, async (req, r
   try {
     let state = readState();
     if (!schoolFromTicket(schoolTicket, state)) return schoolAccessRequired(res);
-    if (username.toLowerCase() === ADMIN_USERNAME.toLowerCase() ||
-        state.users.some(u => u.username.toLowerCase() === username.toLowerCase())) {
+    if (state.users.some(u => u.username.toLowerCase() === username.toLowerCase())) {
       return res.status(409).json({ error: 'Dieser Nutzername ist schon vergeben.' });
     }
     const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
@@ -482,6 +480,10 @@ app.get('/api/admin/overview', requireAuth, requireAdmin, (req, res) => {
     users: state.users
       .filter(u => u.admin !== true)
       .map(u => publicUser(u, state))
+      .sort((a, b) => a.name.localeCompare(b.name, 'de')),
+    admins: state.users
+      .filter(u => u.admin === true)
+      .map(u => ({ username: u.username, name: u.name, self: u.username === req.username }))
       .sort((a, b) => a.name.localeCompare(b.name, 'de')),
     reports: state.reports
       .filter(r => r.status === 'open')
@@ -639,6 +641,91 @@ app.put('/api/admin/schools/:id/password', requireAuth, requireAdmin, async (req
     if (!school) return res.status(404).json({ error: 'Schule nicht gefunden.' });
     school.passwordHash = passwordHash;
     writeState(state);
+    res.json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ---------- Admin-Konten ----------
+function adminInputProblem(state, username, name, password) {
+  if (typeof username !== 'string' || !USERNAME_PATTERN.test(username)) {
+    return 'Der Nutzername darf nur a–z, Ziffern, Punkt, Bindestrich und Unterstrich enthalten (3–30 Zeichen).';
+  }
+  if (typeof name !== 'string' || !name.trim() || name.trim().length > 60) {
+    return 'Bitte einen Namen mit höchstens 60 Zeichen angeben.';
+  }
+  if (!validNewPassword(password, 11)) {
+    return 'Das Admin-Passwort braucht mindestens 11 Zeichen und darf höchstens 72 UTF-8-Bytes lang sein.';
+  }
+  if (state.users.some(u => u.username.toLowerCase() === username.toLowerCase())) {
+    return 'Dieser Nutzername ist schon vergeben.';
+  }
+  return null;
+}
+
+function newAdmin(username, name, passwordHash) {
+  return {
+    username, name: name.trim(), klasse: 'Administration', admin: true, status: 'active',
+    publicId: newPublicId(), passwordHash, createdAt: Date.now(), lastLoginAt: Date.now(),
+  };
+}
+
+app.post('/api/admin/admins', requireAuth, requireAdmin, async (req, res, next) => {
+  const { username, name, password } = req.body || {};
+  try {
+    const problem = adminInputProblem(readState(), username, name, password);
+    if (problem) return res.status(400).json({ error: problem });
+    const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
+    const state = readState();
+    const latestProblem = adminInputProblem(state, username, name, password);
+    if (latestProblem) return res.status(409).json({ error: latestProblem });
+    state.users.push(newAdmin(username, name, passwordHash));
+    writeState(state);
+    res.status(201).json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.delete('/api/admin/admins/:username', requireAuth, requireAdmin, (req, res) => {
+  const state = readState();
+  if (req.params.username === req.username) {
+    return res.status(400).json({ error: 'Du kannst dein eigenes Admin-Konto nicht entfernen.' });
+  }
+  if (!state.users.some(u => u.username === req.params.username && u.admin === true)) {
+    return res.status(404).json({ error: 'Admin-Konto nicht gefunden.' });
+  }
+  state.users = state.users.filter(u => u.username !== req.params.username);
+  for (const report of state.reports) {
+    if (report.resolvedBy === req.params.username) report.resolvedBy = null;
+  }
+  writeState(state);
+  endSessionsOf(req.params.username);
+  res.json({ ok: true });
+});
+
+app.put('/api/admin/own-password', requireAuth, requireAdmin, async (req, res, next) => {
+  const { currentPassword, newPassword } = req.body || {};
+  if (typeof currentPassword !== 'string' || !validNewPassword(newPassword, 11)) {
+    return res.status(400).json({ error: 'Bitte das aktuelle Passwort und ein neues mit mindestens 11 Zeichen angeben.' });
+  }
+  try {
+    const admin = currentUser(req, readState());
+    if (!await bcrypt.compare(currentPassword, admin.passwordHash)) {
+      return res.status(403).json({ error: 'Das aktuelle Passwort ist falsch.' });
+    }
+    const passwordHash = await bcrypt.hash(newPassword, SALT_ROUNDS);
+    const state = readState();
+    const latest = state.users.find(u => u.username === req.username && u.admin === true);
+    if (!latest) return res.status(404).json({ error: 'Admin-Konto nicht gefunden.' });
+    latest.passwordHash = passwordHash;
+    writeState(state);
+    // Andere Sitzungen dieses Admins beenden, die aktuelle bleibt bestehen.
+    const current = (req.headers.authorization || '').slice(7);
+    for (const [token, session] of sessions) {
+      if (session.username === req.username && token !== current) sessions.delete(token);
+    }
     res.json({ ok: true });
   } catch (error) {
     next(error);
@@ -1019,24 +1106,18 @@ app.use('/api', (error, req, res, next) => {
 });
 
 fs.mkdirSync(UPLOAD_DIR, { recursive: true, mode: 0o700 });
+// Erstes Admin-Konto: wird nur angelegt, solange es noch keinen Admin gibt.
+// Weitere Admins legt ein Admin danach in der Verwaltung an.
 const initialState = readState();
-if (process.env.ADMIN_PASSWORD && !initialState.users.some(u => u.admin === true)) {
-  if (!USERNAME_PATTERN.test(ADMIN_USERNAME)) {
-    throw new Error('ADMIN_USERNAME darf nur a–z, Ziffern, Punkt, Bindestrich und Unterstrich enthalten (3–30 Zeichen).');
+if (!initialState.users.some(u => u.admin === true)) {
+  const { ADMIN_USERNAME, ADMIN_PASSWORD, ADMIN_NAME } = process.env;
+  if (!ADMIN_USERNAME || !ADMIN_PASSWORD) {
+    console.warn('Es gibt noch kein Admin-Konto. Zum Anlegen ADMIN_USERNAME, ADMIN_PASSWORD und optional ADMIN_NAME setzen und neu starten.');
+  } else {
+    const problem = adminInputProblem(initialState, ADMIN_USERNAME, ADMIN_NAME || 'Admin', ADMIN_PASSWORD);
+    if (problem) throw new Error('Erstes Admin-Konto: ' + problem);
+    initialState.users.push(newAdmin(ADMIN_USERNAME, ADMIN_NAME || 'Admin', bcrypt.hashSync(ADMIN_PASSWORD, SALT_ROUNDS)));
   }
-  if (!validNewPassword(process.env.ADMIN_PASSWORD, 11)) {
-    throw new Error('ADMIN_PASSWORD braucht mindestens 11 Zeichen und darf höchstens 72 UTF-8-Bytes lang sein.');
-  }
-  if (initialState.users.some(u => u.username === ADMIN_USERNAME)) {
-    throw new Error('Der Admin-Nutzername ist bereits vergeben. Bitte einen freien ADMIN_USERNAME verwenden.');
-  }
-  initialState.users.push({
-    username: ADMIN_USERNAME,
-    name: 'Bruno Eppendorf',
-    klasse: 'Administration',
-    admin: true,
-    passwordHash: bcrypt.hashSync(process.env.ADMIN_PASSWORD, SALT_ROUNDS),
-  });
 }
 writeState(initialState);
 
