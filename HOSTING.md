@@ -158,7 +158,10 @@ Fehlersuche: `sudo journalctl -u caddy --since "10 min ago"`.
 1. Startseite → **Admin-Login** → mit deinem Admin-Konto anmelden.
 2. **Verwaltung** → Schulen anlegen bzw. Schulpasswörter setzen.
 3. Schulpasswörter an die Schulen weitergeben.
-4. Neue Konten unter **Neue Konten freischalten** bestätigen.
+4. Unter **Impressum & Datenschutz** Betreiber, Anschrift, E-Mail, Hosting-Anbieter
+   und Aufsichtsbehörde eintragen und speichern. Kontrolle: `/impressum` und
+   `/datenschutz` zeigen keinen gelben Hinweis mehr.
+5. Neue Konten unter **Neue Konten freischalten** bestätigen.
 
 ---
 

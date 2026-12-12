@@ -290,10 +290,16 @@ document.getElementById('doRegister').onclick = async ()=>{
     errEl.textContent = 'Passwort muss mindestens 6 Zeichen haben.';
     return;
   }
+  if(!document.getElementById('rPrivacy').checked){
+    errEl.textContent = 'Bitte bestätige, dass du die Datenschutzerklärung gelesen hast.';
+    return;
+  }
   try{
-    const data = await authRequest('register', {username, password, name, klasse, schoolTicket});
+    const data = await authRequest('register', {username, password, name, klasse, schoolTicket,
+      privacyAccepted: document.getElementById('rPrivacy').checked});
     localStorage.setItem(LAST_USERNAME_KEY, username);
     ['rName','rKlasse','rUsername','rPassword'].forEach(id => { document.getElementById(id).value = ''; });
+    document.getElementById('rPrivacy').checked = false;
     document.getElementById('lUsername').value = username;
     switchAuthTab('login');
     const loginMsg = document.getElementById('loginError');
@@ -600,6 +606,7 @@ async function loadAdmin(){
     renderAdminReports();
     renderAdminAdmins();
     renderAdminSchools();
+    loadLegal();
     renderAdminPending();
     renderAdminUsers();
   }catch(e){
@@ -705,6 +712,43 @@ setupAdminForm('ownPasswordForm', 'PUT', 'own-password', ()=> ({
   currentPassword: document.getElementById('ownCurrentPassword').value,
   newPassword: document.getElementById('ownNewPassword').value,
 }), 'Dein Passwort wurde geändert.');
+
+/* ---------- Impressum & Datenschutz (Verwaltung) ---------- */
+const legalForm = document.getElementById('legalForm');
+
+function showLegalStatus(complete){
+  const el = document.getElementById('legalStatus');
+  el.className = 'pill' + (complete ? '' : ' warn');
+  el.textContent = complete ? 'vollständig' : 'unvollständig';
+}
+
+async function loadLegal(){
+  try{
+    const { legal, complete } = await adminRequest('GET', 'legal');
+    legalForm.querySelectorAll('[data-legal]').forEach(field => { field.value = legal[field.dataset.legal] || ''; });
+    showLegalStatus(complete);
+  }catch(e){
+    legalForm.querySelector('[role="status"]').textContent = e.message;
+  }
+}
+
+legalForm.onsubmit = async event =>{
+  event.preventDefault();
+  const status = legalForm.querySelector('[role="status"]');
+  const payload = {};
+  legalForm.querySelectorAll('[data-legal]').forEach(field => { payload[field.dataset.legal] = field.value; });
+  event.submitter.disabled = true;
+  status.textContent = '';
+  try{
+    const { complete } = await adminRequest('PUT', 'legal', payload);
+    showLegalStatus(complete);
+    status.textContent = complete ? 'Gespeichert.' : 'Gespeichert. Es fehlen noch Pflichtangaben (Betreiber, Anschrift, E-Mail, Hoster, Aufsichtsbehörde, Rechtsgrundlagen).';
+  }catch(e){
+    status.textContent = e.message;
+  }finally{
+    event.submitter.disabled = false;
+  }
+};
 
 function renderAdminPending(){
   const container = document.getElementById('adminPending');

@@ -75,6 +75,8 @@
       <div class="auth-hint mt-6">3–30 Zeichen: Buchstaben a–z, Ziffern, Punkt, Bindestrich, Unterstrich.</div>
       <label for="rPassword">Passwort</label>
       <input type="password" id="rPassword" placeholder="mind. 6 Zeichen">
+      <label class="check-label"><input type="checkbox" id="rPrivacy">
+        <span>Ich habe die <a href="/datenschutz" target="_blank" rel="noopener">Datenschutzerklärung</a> gelesen.</span></label>
       <div class="field-error" id="registerError"></div>
       <div class="actions mt-10">
         <button class="btn" id="doRegister">Konto erstellen</button>
@@ -85,6 +87,7 @@
     </section>
 
     <div class="auth-hint">© Bruno Eppendorf · SchoolSupply<br>Mit der Anmeldung bestätigst du deine Angaben. Bitte verwende ein sicheres Passwort.</div>
+    <nav class="legal-links"><a href="/impressum">Impressum</a> · <a href="/datenschutz">Datenschutzerklärung</a></nav>
   </div>
 </div>
 
@@ -130,6 +133,8 @@
     <span class="big">Hier ist noch Platz für deinen Fund.</span>
     Sei die Erste oder der Erste und stelle etwas rein.
   </div>
+  <footer class="app-footer"><a href="/impressum" target="_blank" rel="noopener">Impressum</a> ·
+    <a href="/datenschutz" target="_blank" rel="noopener">Datenschutzerklärung</a></footer>
 </div>
 
 <!-- Detail Modal -->
@@ -191,6 +196,40 @@
         <label for="ownNewPassword">Neues Passwort (mindestens 11 Zeichen)</label>
         <input type="password" id="ownNewPassword" minlength="11" autocomplete="new-password" required>
         <div class="actions"><button class="btn">Passwort ändern</button></div>
+        <p class="admin-status" role="status"></p>
+      </form>
+    </div>
+
+    <div class="admin-block">
+      <h3>Impressum &amp; Datenschutz <span id="legalStatus"></span></h3>
+      <div class="tagline">Diese Angaben erscheinen im <a href="/impressum" target="_blank" rel="noopener">Impressum</a> und in der
+        <a href="/datenschutz" target="_blank" rel="noopener">Datenschutzerklärung</a>. Die Datenschutzerklärung beschreibt
+        automatisch, was die App verarbeitet. Bitte vor dem Start mit der Schulleitung bzw. dem oder der
+        Datenschutzbeauftragten prüfen – insbesondere die Rechtsgrundlagen.</div>
+      <form id="legalForm">
+        <label for="legal_operatorName">Betreiber (Name oder Organisation)</label>
+        <input type="text" id="legal_operatorName" data-legal="operatorName" maxlength="120" autocomplete="off">
+        <label for="legal_address">Anschrift</label>
+        <textarea id="legal_address" data-legal="address" maxlength="300"></textarea>
+        <label for="legal_email">E-Mail-Adresse</label>
+        <input type="email" id="legal_email" data-legal="email" maxlength="120" autocomplete="off">
+        <label for="legal_phone">Telefon (freiwillig)</label>
+        <input type="text" id="legal_phone" data-legal="phone" maxlength="60" autocomplete="off">
+        <label for="legal_representative">Vertreten durch (z. B. Schulleitung, freiwillig)</label>
+        <input type="text" id="legal_representative" data-legal="representative" maxlength="200" autocomplete="off">
+        <label for="legal_contentResponsible">Inhaltlich verantwortlich (freiwillig)</label>
+        <input type="text" id="legal_contentResponsible" data-legal="contentResponsible" maxlength="200" autocomplete="off">
+        <label for="legal_dpo">Datenschutzbeauftragte:r – Name und Kontakt (freiwillig)</label>
+        <textarea id="legal_dpo" data-legal="dpo" maxlength="300"></textarea>
+        <label for="legal_hoster">Hosting-Anbieter – Name und Anschrift</label>
+        <textarea id="legal_hoster" data-legal="hoster" maxlength="300"></textarea>
+        <label for="legal_authority">Zuständige Datenschutz-Aufsichtsbehörde</label>
+        <textarea id="legal_authority" data-legal="authority" maxlength="300"></textarea>
+        <label for="legal_legalBasis">Rechtsgrundlagen der Verarbeitung</label>
+        <textarea id="legal_legalBasis" data-legal="legalBasis" maxlength="1500"></textarea>
+        <label for="legal_extra">Weitere Hinweise (freiwillig)</label>
+        <textarea id="legal_extra" data-legal="extra" maxlength="2000"></textarea>
+        <div class="actions"><button class="btn">Angaben speichern</button></div>
         <p class="admin-status" role="status"></p>
       </form>
     </div>

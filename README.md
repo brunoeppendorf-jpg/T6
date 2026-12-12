@@ -6,6 +6,7 @@ Google Fonts oder CDNs) – alles läuft auf eurem eigenen Server.
 
 Eine Schritt-für-Schritt-Anleitung für einen eigenen Server mit Domain,
 **HTTPS über Caddy** und **täglichen Backups** steht in [HOSTING.md](HOSTING.md).
+Für den Betrieb bei **Render** siehe [RENDER.md](RENDER.md).
 
 ## Was du brauchst
 
@@ -70,6 +71,8 @@ Auf der Startseite **Admin-Login**, danach oben **Verwaltung**:
 - **Schulen** anlegen und das Schulpasswort jeder Schule einzeln ändern.
 - **Neue Konten freischalten** oder ablehnen.
 - **Schülerkonten** suchen, Passwort zurücksetzen, sperren/entsperren, löschen.
+- **Impressum & Datenschutz:** Angaben zum Betreiber, Hoster und zur Aufsichtsbehörde
+  eintragen (siehe unten).
 
 Admins gehören zu keiner Schule: Sie sehen alle Inserate, schreiben aber keine
 Nachrichten und geben keine Inserate auf.
@@ -102,6 +105,23 @@ Nachrichten und geben keine Inserate auf.
   Content-Security-Policy: Skripte, Styles, Schriften und Bilder kommen nur vom
   eigenen Server, Inline-Skripte sind verboten.
 - **Passwörter** werden nur als bcrypt-Hash gespeichert und verlassen den Server nie.
+
+## Impressum und Datenschutzerklärung
+
+Beide Seiten sind ohne Anmeldung unter `/impressum` und `/datenschutz` erreichbar
+und auf der Startseite und in der App verlinkt. Die Angaben zum Betreiber
+(Name, Anschrift, E-Mail, optional Telefon, Vertretung, Datenschutzbeauftragte:r),
+zum Hosting-Anbieter, zur zuständigen Aufsichtsbehörde und die Rechtsgrundlagen
+trägt ein Admin unter **Verwaltung → Impressum & Datenschutz** ein. Solange
+Pflichtangaben fehlen, zeigen beide Seiten einen deutlichen Hinweis.
+
+Die Datenschutzerklärung beschreibt automatisch, was die App tatsächlich
+verarbeitet – einschließlich der eingestellten Speicherfristen. Bei der
+Registrierung muss bestätigt werden, dass die Datenschutzerklärung gelesen
+wurde. **Die Texte sind eine Vorlage und keine Rechtsberatung:** Bitte vor dem
+Start mit der Schulleitung bzw. dem oder der Datenschutzbeauftragten prüfen,
+insbesondere die Rechtsgrundlagen und ob bei jüngeren Schüler:innen eine
+Einwilligung der Erziehungsberechtigten nötig ist.
 
 ## Speicherfristen (automatisches Aufräumen)
 
@@ -143,6 +163,8 @@ vorgetäuschten Absenderadresse umgehen.
 
 Siehe [HOSTING.md](HOSTING.md): eigener Server, PM2, HTTPS mit Caddy,
 Firewall, tägliche Backups und Updates.
+
+Oder bei Render (ohne eigenen Server): siehe [RENDER.md](RENDER.md) und `render.yaml`.
 
 ## Wichtig zu wissen
 
