@@ -110,6 +110,23 @@ pm2 startup
 einrichten, die `node server.js` im Hintergrund startet und bei einem Serverneustart
 automatisch mitstartet. Sag Bescheid, falls du dabei Hilfe brauchst.
 
+## Hinter einem Reverse Proxy betreiben
+
+Läuft die App hinter einem Reverse Proxy (z. B. Caddy oder nginx auf demselben
+Server) oder bei einer Hosting-Plattform wie Railway oder Render, muss
+`TRUST_PROXY` gesetzt werden:
+
+```bash
+TRUST_PROXY=1 DATA_DIR=/var/lib/schoolsupply npm start
+```
+
+Die Zahl gibt an, wie viele Proxys vor der App stehen; bei einem einzelnen
+Caddy oder nginx ist das `1`. Ohne diese Einstellung sieht der Server bei allen
+Anfragen nur die Adresse des Proxys, und der Schutz gegen zu viele
+Anmeldeversuche sperrt dann alle Nutzer:innen gemeinsam. Ohne Proxy (App direkt
+über Port 3000 erreichbar) `TRUST_PROXY` nicht setzen, sonst könnte jemand eine
+falsche Absenderadresse vortäuschen und die Sperre umgehen.
+
 ## Erreichbarkeit im Schulnetz / von außen
 
 - **Nur im Schulnetz erreichbar:** reicht meist schon die interne IP-Adresse des
