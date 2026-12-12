@@ -104,6 +104,37 @@ header{display:flex;align-items:center;justify-content:space-between;gap:20px;fl
 .profile-btn:hover{border-color:#a9c5f5;background:#f9fbff}
 .profile-btn .name{font-weight:850;color:var(--navy)}
 .profile-btn .klasse{color:var(--muted);font-size:.82rem;margin-top:4px}
+.profile-btn.unread{border-color:#93c5fd;background:#f5f9ff}
+.profile-btn.unread .name::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--blue);margin-right:7px;vertical-align:middle}
+.card .thumb img,.detail-thumb img{width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block}
+.card .thumb,.detail-thumb{overflow:hidden}
+.detail-gallery{display:flex;gap:8px;margin:-8px 0 16px;flex-wrap:wrap}
+.detail-gallery button{width:62px;height:62px;padding:0;border-radius:10px;border:2px solid transparent;overflow:hidden;cursor:pointer;background:#f1f5f9}
+.detail-gallery button.active{border-color:var(--blue)}
+.detail-gallery img{width:100%;height:100%;object-fit:cover;display:block}
+.image-previews{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.image-preview{position:relative;width:78px;height:78px;border-radius:11px;overflow:hidden;border:1px solid #d8e1ed}
+.image-preview img{width:100%;height:100%;object-fit:cover;display:block}
+.image-preview button{position:absolute;top:3px;right:3px;width:22px;height:22px;border-radius:50%;border:0;background:rgba(7,20,39,.72);color:#fff;font-size:.75rem;cursor:pointer;line-height:1}
+.image-add{width:78px;height:78px;border-radius:11px;border:2px dashed #b9c8dc;background:#f8fbff;color:#52647c;font-size:1.6rem;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.image-add:hover{border-color:var(--blue);color:var(--blue)}
+.image-drop{width:100%;min-height:130px;border-radius:14px;border:2px dashed #b9c8dc;background:#f8fbff;color:#52647c;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-weight:800;font-size:.95rem;padding:16px;text-align:center}
+.image-drop .icon{font-size:2.2rem}
+.image-drop .sub{font-weight:600;font-size:.78rem;color:var(--muted)}
+.image-drop:hover,.image-previews.dragover .image-drop,.image-previews.dragover .image-add{border-color:var(--blue);color:var(--blue);background:#eef4ff}
+.toast.clickable{pointer-events:auto;cursor:pointer}
+.modal.wide{max-width:720px}
+.admin-block{border:1px solid #e1e8f1;border-radius:14px;padding:16px;margin-top:16px}
+.admin-block h3{margin:0 0 4px;color:var(--navy);font-size:1.05rem}
+.admin-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:11px 0;border-top:1px solid #eef2f7}
+.admin-row:first-of-type{border-top:0}
+.admin-row .name{font-weight:850;color:var(--navy)}
+.admin-row .klasse{color:var(--muted);font-size:.8rem;margin-top:3px}
+.admin-row form{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.admin-row form input{width:190px;padding:8px 10px}
+.admin-status{font-size:.8rem;color:var(--muted);width:100%;margin:4px 0 0}
+.pill{display:inline-block;padding:2px 8px;border-radius:99px;font-size:.7rem;font-weight:800;background:#dcfce7;color:#166534;margin-left:6px}
+.pill.warn{background:#fef3c7;color:#92400e}
 @media(max-width:760px){.wrap{padding:15px 15px 60px}header{padding:14px;border-radius:16px;margin-bottom:17px}.user-box{width:100%;gap:4px}.user-box .who{width:100%;margin-bottom:3px}.hero{padding:27px 23px;min-height:180px;border-radius:19px}.hero-art{width:90px;height:90px;flex-basis:90px;font-size:2.8rem}.hero p{font-size:.9rem}.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.card{padding:10px;border-radius:15px}.card .thumb{height:112px;font-size:2.6rem}.card .title{font-size:.9rem}.card .meta{font-size:.72rem}.card .price{font-size:1rem}.overlay{padding:16px 10px}.modal{padding:23px 19px;border-radius:18px}.auth-card{padding:27px 23px}}
 @media(max-width:430px){.hero-art{display:none}.hero{padding:25px 21px}.school-badge{font-size:.6rem}.user-box .btn.link{font-size:.8rem;padding:8px 7px}.user-box{justify-content:flex-start}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.card .thumb{height:96px}.chip{font-size:.76rem;padding:8px 11px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important}}
@@ -115,16 +146,16 @@ header{display:flex;align-items:center;justify-content:space-between;gap:20px;fl
 <div id="authScreen">
   <div class="auth-card">
     <img class="logo" src="/schoolsupply-logo.jpg" width="1280" height="426" alt="SchoolSupply – Kaufen, verkaufen, wiederverwenden">
-    <div class="school-badge" style="display:inline-block; margin:8px 0 18px;">SPORTSCHULE HALLE</div>
+    <div class="school-badge" id="authSchoolBadge" style="display:inline-block; margin:8px 0 18px;">SCHOOLSUPPLY</div>
     <div class="tagline" style="margin-bottom:20px;">Die Schulbörse von Schüler:innen für Schüler:innen.</div>
 
     <section id="schoolGate">
       <h2>Schule auswählen</h2>
+      <div class="tagline">Schritt 1 von 2: Wähle deine Schule und gib das Schulpasswort ein, das du von deiner Schule bekommen hast.</div>
       <form id="schoolForm">
         <label for="schoolSelect">Schule</label>
         <select id="schoolSelect" required>
           <option value="">Bitte auswählen</option>
-          <option value="sportschule-halle">Sportschule Halle</option>
         </select>
         <label for="schoolPassword">Schulpasswort</label>
         <input type="password" id="schoolPassword" required>
@@ -149,6 +180,7 @@ header{display:flex;align-items:center;justify-content:space-between;gap:20px;fl
     </section>
 
     <section id="accountAccess" hidden>
+    <div class="tagline">Schritt 2 von 2: Melde dich bei <strong id="accessSchoolName"></strong> an oder erstelle ein neues Profil.</div>
     <div class="auth-tabs">
       <div class="auth-tab active" id="tabLogin">Mein Profil</div>
       <div class="auth-tab" id="tabRegister">Neues Profil</div>
@@ -183,7 +215,7 @@ header{display:flex;align-items:center;justify-content:space-between;gap:20px;fl
     <button type="button" class="btn link" id="backFromAccount">Zur Schulauswahl</button>
     </section>
 
-    <div class="auth-hint">© Bruno Eppendorf · Sportschule Halle<br>Mit der Anmeldung bestätigst du deine Angaben. Bitte verwende ein sicheres Passwort.</div>
+    <div class="auth-hint">© Bruno Eppendorf · SchoolSupply<br>Mit der Anmeldung bestätigst du deine Angaben. Bitte verwende ein sicheres Passwort.</div>
   </div>
 </div>
 
@@ -195,11 +227,12 @@ header{display:flex;align-items:center;justify-content:space-between;gap:20px;fl
         <img class="logo" src="/schoolsupply-logo.jpg" width="1280" height="426" alt="SchoolSupply – Kaufen, verkaufen, wiederverwenden">
         <div class="tagline">Gute Dinge verdienen eine zweite Runde.</div>
       </div>
-      <div class="school-badge">SPORTSCHULE HALLE</div>
+      <div class="school-badge" id="appSchoolBadge"></div>
     </div>
     <div style="display:flex; align-items:center; gap:16px; flex-wrap:wrap;">
       <div class="user-box">
         <span class="who" id="whoAmI"></span>
+        <button class="btn link" id="openAdmin" hidden>Verwaltung</button>
         <button class="btn link" id="openProfile">Mein Profil</button>
         <button class="btn link" id="openMessages">Nachrichten <span id="unreadBadge" style="display:none;"></span></button>
         <button class="btn link" id="logoutBtn">Abmelden</button>
@@ -210,7 +243,7 @@ header{display:flex;align-items:center;justify-content:space-between;gap:20px;fl
 
   <section class="hero">
     <div class="hero-copy">
-      <div class="hero-kicker">SPORTSCHULE HALLE · SCHULBÖRSE</div>
+      <div class="hero-kicker" id="heroKicker">SCHULBÖRSE</div>
       <h1>Finden. Weitergeben.<br>Schoolsupply - clever sein.</h1>
       <p>Entdecke Schulbücher, Sportzeug und alles, was im Schulalltag weiterhelfen kann – direkt aus deiner Schulgemeinschaft.</p>
     </div>
@@ -242,24 +275,42 @@ header{display:flex;align-items:center;justify-content:space-between;gap:20px;fl
     <h2>Mein Profil</h2>
     <div class="tagline" style="margin-bottom:12px;" id="profileWho"></div>
     <div id="myListingsList"></div>
-    <section id="adminSettings" hidden>
-      <h3>Schulverwaltung</h3>
-      <form id="changeSchoolPassword">
-        <label for="newSchoolPassword">Neues Schulpasswort</label>
-        <input type="password" id="newSchoolPassword" minlength="8" autocomplete="new-password" required>
-        <div class="actions"><button class="btn">Schulpasswort speichern</button></div>
-        <p class="tagline" role="status"></p>
+  </div>
+</div>
+
+<!-- Admin Modal -->
+<div class="overlay" id="adminOverlay">
+  <div class="modal wide">
+    <button class="close" id="closeAdmin">✕</button>
+    <h2>Verwaltung</h2>
+    <div class="tagline">Schulen, Schulpasswörter und Schülerkonten verwalten.</div>
+
+    <div class="admin-block">
+      <h3>Schulen</h3>
+      <div class="tagline">Schüler:innen sehen eine Schule erst in der Anmeldung, wenn ein Schulpasswort gesetzt ist.</div>
+      <div id="adminSchools"></div>
+    </div>
+
+    <div class="admin-block">
+      <h3>Neue Schule anlegen</h3>
+      <form id="addSchoolForm">
+        <label for="newSchoolName">Name der Schule</label>
+        <input id="newSchoolName" maxlength="80" autocomplete="off" required>
+        <label for="newSchoolPasswordInitial">Schulpasswort</label>
+        <input type="password" id="newSchoolPasswordInitial" minlength="8" autocomplete="new-password" required>
+        <div class="actions"><button class="btn">Schule anlegen</button></div>
+        <p class="admin-status" role="status"></p>
       </form>
-      <form id="resetUserPassword">
-        <h4>Nutzerpasswort zurücksetzen</h4>
-        <label for="resetUsername">Nutzername des Kontos</label>
-        <input id="resetUsername" autocomplete="off" required>
-        <label for="newUserPassword">Neues Nutzerpasswort</label>
-        <input type="password" id="newUserPassword" minlength="8" autocomplete="new-password" required>
-        <div class="actions"><button class="btn">Nutzerpasswort zurücksetzen</button></div>
-        <p class="tagline" role="status"></p>
-      </form>
-    </section>
+    </div>
+
+    <div class="admin-block">
+      <h3>Schülerpasswörter zurücksetzen</h3>
+      <label for="adminUserSchool">Schule</label>
+      <select id="adminUserSchool"></select>
+      <label for="adminUserSearch">Suchen</label>
+      <input id="adminUserSearch" placeholder="Name, Klasse oder Nutzername" autocomplete="off">
+      <div id="adminUsers" style="margin-top:8px;"></div>
+    </div>
   </div>
 </div>
 
@@ -277,7 +328,11 @@ header{display:flex;align-items:center;justify-content:space-between;gap:20px;fl
   <div class="modal">
     <button class="close" id="closeForm">✕</button>
     <h2>Neues Inserat</h2>
-    <div class="tagline" style="margin-bottom:4px;">Sichtbar für alle SSH-Schüler*innen hier.</div>
+    <div class="tagline" style="margin-bottom:4px;">Sichtbar für alle Schüler:innen deiner Schule.</div>
+
+    <label for="fImages">Fotos (bis zu 4)</label>
+    <input type="file" id="fImages" accept="image/*" multiple hidden>
+    <div class="image-previews" id="imagePreviews"></div>
 
     <label for="fTitle">Titel</label>
     <input type="text" id="fTitle" placeholder="z. B. Geometrie-Set, kaum benutzt">
@@ -339,16 +394,33 @@ let authToken = null;
 const TOKEN_KEY = 'heftweise_token';
 let activeCategory = 'all';
 let selectedEmoji = EMOJI_CHOICES[0];
+let selectedSchool = null;
+let formImages = [];
+const MAX_IMAGES = 4;
 
 const grid = document.getElementById('listingGrid');
 const emptyState = document.getElementById('emptyState');
 const chipsEl = document.getElementById('categoryChips');
 const toastEl = document.getElementById('toast');
 
-function showToast(msg){
+let toastTimer;
+function showToast(msg, onClick, duration = 2200){
   toastEl.textContent = msg;
+  toastEl.classList.toggle('clickable', Boolean(onClick));
+  toastEl.onclick = onClick ? ()=>{ toastEl.classList.remove('show'); onClick(); } : null;
   toastEl.classList.add('show');
-  setTimeout(()=> toastEl.classList.remove('show'), 2200);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=> toastEl.classList.remove('show'), duration);
+}
+
+function formatPrice(price){
+  return price > 0 ? price.toFixed(2).replace('.',',') + ' €' : 'Zu verschenken';
+}
+
+function thumbHtml(l){
+  return l.images && l.images.length
+    ? `<img src="${escapeHtml(l.images[0])}" alt="" loading="lazy">`
+    : escapeHtml(l.emoji);
 }
 
 function categoryLabel(id){ const c = CATEGORIES.find(c=>c.id===id); return c ? c.label : id; }
@@ -385,9 +457,10 @@ async function loadAppData(){
       if(!r.ok) throw new Error('bad status ' + r.status);
       return r.json();
     }));
-    listings = (Array.isArray(res.listings) && res.listings.length) ? res.listings : SEED_LISTINGS.slice();
+    const seeds = currentUser.school === 'sportschule-halle' ? SEED_LISTINGS.slice() : [];
+    listings = (Array.isArray(res.listings) && res.listings.length) ? res.listings : seeds;
   }catch(e){
-    listings = SEED_LISTINGS.slice();
+    listings = [];
     showToast('Server nicht erreichbar – läuft nur in dieser Sitzung.');
   }
 }
@@ -408,7 +481,7 @@ async function createListing(payload){
 }
 
 async function deleteListing(id){
-  if(!confirm('Dieses Inserat wirklich löschen?')) return;
+  if(!confirm('Dieses Inserat wirklich löschen?')) return false;
   try{
     const r = await fetch('/api/listings/' + encodeURIComponent(id), {
       method:'DELETE',
@@ -420,8 +493,10 @@ async function deleteListing(id){
     renderGrid();
     renderProfile();
     showToast('Inserat gelöscht.');
+    return true;
   }catch(e){
     showToast(e.message || 'Löschen hat nicht geklappt.');
+    return false;
   }
 }
 
@@ -431,12 +506,36 @@ function prefillLastUsername(){
   if(last){ document.getElementById('lUsername').value = last; }
 }
 
+async function loadSchools(){
+  const select = document.getElementById('schoolSelect');
+  const previous = select.value;
+  try{
+    const response = await fetch('/api/schools');
+    const data = await response.json();
+    if(!response.ok) throw new Error();
+    select.replaceChildren(new Option('Bitte auswählen', ''));
+    data.schools.forEach(school => select.add(new Option(school.name, school.id)));
+    if(data.schools.some(school => school.id === previous)) select.value = previous;
+    else if(data.schools.length === 1) select.value = data.schools[0].id;
+    if(!data.schools.length){
+      document.getElementById('schoolError').textContent = 'Es ist noch keine Schule eingerichtet.';
+    }
+  }catch(e){
+    document.getElementById('schoolError').textContent = 'Schulen konnten nicht geladen werden. Bitte Seite neu laden.';
+  }
+}
+
 function showAccess(section, schoolError = ''){
   document.getElementById('schoolGate').hidden = section !== 'schoolGate';
   document.getElementById('adminLogin').hidden = section !== 'adminLogin';
   document.getElementById('accountAccess').hidden = section !== 'accountAccess';
   document.getElementById('schoolError').textContent = schoolError;
-  if(section !== 'accountAccess') schoolTicket = null;
+  if(section !== 'accountAccess'){
+    schoolTicket = null;
+    selectedSchool = null;
+    document.getElementById('authSchoolBadge').textContent = 'SCHOOLSUPPLY';
+  }
+  if(section === 'schoolGate') loadSchools();
 }
 
 document.getElementById('showAdminLogin').onclick = ()=> showAccess('adminLogin');
@@ -468,14 +567,17 @@ document.getElementById('schoolForm').onsubmit = async event =>{
   event.submitter.disabled = true;
   status.textContent = '';
   try{
-    const { ticket } = await authRequest('school/access', {
+    const { ticket, school } = await authRequest('school/access', {
       school: document.getElementById('schoolSelect').value,
       password: password.value
     });
-    schoolTicket = ticket;
     password.value = '';
     switchAuthTab('login');
     showAccess('accountAccess');
+    schoolTicket = ticket;
+    selectedSchool = school;
+    document.getElementById('accessSchoolName').textContent = school.name;
+    document.getElementById('authSchoolBadge').textContent = school.name.toUpperCase();
   }catch(error){
     status.textContent = error.message;
   }finally{
@@ -571,11 +673,12 @@ function leaveApp(reason){
   clearInterval(messagePoll);
   allMessages.clear();
   document.querySelectorAll('.overlay.show').forEach(overlay => overlay.classList.remove('show'));
-  document.querySelectorAll('#adminSettings form').forEach(form => {
-    form.reset();
-    form.querySelector('[role="status"]').textContent = '';
-  });
+  document.getElementById('addSchoolForm').reset();
+  document.getElementById('adminSchools').replaceChildren();
+  document.getElementById('adminUsers').replaceChildren();
+  adminData = null;
   messagesBody.replaceChildren();
+  knownMessageIds = null;
   activeThread = null;
   updateUnreadBadge();
   document.getElementById('appScreen').style.display = 'none';
@@ -588,8 +691,12 @@ async function enterApp(){
   document.getElementById('authScreen').style.display = 'none';
   document.getElementById('appScreen').style.display = 'block';
   document.getElementById('whoAmI').innerHTML = `Angemeldet als ${escapeHtml(currentUser.name)} <span class="klasse">(${escapeHtml(currentUser.klasse)})</span>`;
+  const schoolLabel = currentUser.admin ? 'ADMIN · ALLE SCHULEN' : (currentUser.schoolName || '').toUpperCase();
+  document.getElementById('appSchoolBadge').textContent = schoolLabel;
+  document.getElementById('heroKicker').textContent = schoolLabel + ' · SCHULBÖRSE';
+  document.getElementById('openAdmin').hidden = !currentUser.admin;
+  document.getElementById('openNewListing').hidden = currentUser.admin;
   renderChips();
-  document.getElementById('adminSettings').hidden = !currentUser.admin;
   const token = authToken;
   await loadAppData();
   if(authToken !== token) return;
@@ -635,10 +742,10 @@ function renderGrid(){
     card.className = 'card';
     card.innerHTML = `
       <div class="pin"></div>
-      <div class="thumb">${escapeHtml(l.emoji)}</div>
+      <div class="thumb">${thumbHtml(l)}</div>
       <div class="title">${escapeHtml(l.title)}</div>
-      <div class="meta">${escapeHtml(categoryLabel(l.category))} · ${escapeHtml(l.grade || '')}</div>
-      <div class="price">${l.price > 0 ? l.price.toFixed(2).replace('.',',') + ' €' : 'Zu verschenken'}</div>
+      <div class="meta">${escapeHtml(categoryLabel(l.category))} · ${escapeHtml(l.grade || '')}${currentUser.admin && l.schoolName ? ' · ' + escapeHtml(l.schoolName) : ''}</div>
+      <div class="price">${formatPrice(l.price)}</div>
     `;
     card.onclick = ()=> openDetail(l);
     grid.appendChild(card);
@@ -649,16 +756,20 @@ function openDetail(l){
   const modal = document.getElementById('detailModal');
   const isOwnListing = l.ownerUsername && l.ownerUsername === currentUser.username;
   const canMessage = l.ownerUsername && !isOwnListing;
+  const images = l.images || [];
   modal.innerHTML = `
     <button class="close" onclick="document.getElementById('detailOverlay').classList.remove('show')">✕</button>
-    <div class="detail-thumb">${escapeHtml(l.emoji)}</div>
+    <div class="detail-thumb" id="detailMainImage">${thumbHtml(l)}</div>
+    ${images.length > 1 ? `<div class="detail-gallery">${images.map((src,i)=>
+      `<button type="button" data-index="${i}" class="${i===0?'active':''}" aria-label="Bild ${i+1} anzeigen"><img src="${escapeHtml(src)}" alt=""></button>`).join('')}</div>` : ''}
     <h2>${escapeHtml(l.title)}</h2>
-    <div class="detail-price">${l.price > 0 ? l.price.toFixed(2).replace('.',',') + ' €' : 'Zu verschenken'}</div>
+    <div class="detail-price">${formatPrice(l.price)}</div>
     <div class="detail-meta">${escapeHtml(categoryLabel(l.category))} · ${escapeHtml(l.condition)} · ${escapeHtml(l.grade || '')}</div>
     <div class="detail-desc">${escapeHtml(l.desc)}</div>
     <label>Kontakt</label>
     <div style="font-weight:700;">${escapeHtml(l.contact)}</div>
     ${isOwnListing ? '<div class="tagline" style="margin-top:14px;">Das ist dein eigenes Inserat.</div>' : ''}
+    ${currentUser.admin && l.ownerUsername ? `<div class="actions"><button class="btn small secondary" id="adminDeleteListing">Inserat als Admin löschen</button></div>` : ''}
     ${canMessage ? `
       <label for="msgText" style="margin-top:14px;">Nachricht an ${escapeHtml(l.contact)}</label>
       <textarea id="msgText" placeholder="Hallo, ist das noch verfügbar?"></textarea>
@@ -667,6 +778,16 @@ function openDetail(l){
       </div>
     ` : ''}
   `;
+  modal.querySelectorAll('.detail-gallery button').forEach(button => {
+    button.onclick = ()=>{
+      modal.querySelectorAll('.detail-gallery button').forEach(b => b.classList.toggle('active', b === button));
+      document.getElementById('detailMainImage').innerHTML = `<img src="${escapeHtml(images[button.dataset.index])}" alt="">`;
+    };
+  });
+  const adminDelete = document.getElementById('adminDeleteListing');
+  if(adminDelete) adminDelete.onclick = async ()=>{
+    if(await deleteListing(l.id)) document.getElementById('detailOverlay').classList.remove('show');
+  };
   if(canMessage){
     document.getElementById('sendMsgBtn').onclick = async ()=>{
       const text = document.getElementById('msgText').value.trim();
@@ -685,7 +806,8 @@ function openDetail(l){
 
 /* ---------- PROFIL ---------- */
 function renderProfile(){
-  document.getElementById('profileWho').textContent = `${currentUser.name}, ${currentUser.klasse} (${currentUser.username})`;
+  document.getElementById('profileWho').textContent = `${currentUser.name}, ${currentUser.klasse} (${currentUser.username})` +
+    (currentUser.schoolName ? ' · ' + currentUser.schoolName : '');
   const mine = listings.filter(l=> l.ownerUsername === currentUser.username);
   const listEl = document.getElementById('myListingsList');
   listEl.innerHTML = '';
@@ -699,7 +821,7 @@ function renderProfile(){
     row.innerHTML = `
       <div>
         <div class="name">${escapeHtml(l.emoji)} ${escapeHtml(l.title)}</div>
-        <div class="klasse">${escapeHtml(categoryLabel(l.category))} · ${l.price > 0 ? l.price.toFixed(2).replace('.',',') + ' €' : 'Zu verschenken'}</div>
+        <div class="klasse">${escapeHtml(categoryLabel(l.category))} · ${formatPrice(l.price)}${l.images && l.images.length ? ' · 📷 ' + l.images.length : ''}</div>
       </div>
       <button class="btn small secondary">Entfernen</button>
     `;
@@ -715,41 +837,157 @@ document.getElementById('openProfile').onclick = ()=>{
 document.getElementById('closeProfile').onclick = ()=> document.getElementById('profileOverlay').classList.remove('show');
 document.getElementById('profileOverlay').addEventListener('click', (e)=>{ if(e.target.id === 'profileOverlay') e.target.classList.remove('show'); });
 
-function setupAdminForm(formId, path, payload, successMessage){
-  const form = document.getElementById(formId);
-  const status = form.querySelector('[role="status"]');
-  form.onsubmit = async event =>{
-    event.preventDefault();
-    const token = authToken;
-    event.submitter.disabled = true;
-    status.textContent = '';
-    try{
-      const response = await fetch('/api/admin/' + path, {
-        method:'PUT',
-        headers:{ 'Content-Type':'application/json', 'Authorization':'Bearer ' + token },
-        body: JSON.stringify(payload())
-      });
-      const data = await response.json();
-      if(authToken !== token) return;
-      if(!response.ok) throw new Error(data.error);
-      form.reset();
-      status.textContent = successMessage;
-    }catch(error){
-      if(authToken === token) status.textContent = error.message;
-    }finally{
-      event.submitter.disabled = false;
-    }
-  };
+/* ---------- VERWALTUNG (ADMIN) ---------- */
+let adminData = null;
+const adminOverlay = document.getElementById('adminOverlay');
+
+async function adminRequest(method, path, payload){
+  const token = authToken;
+  const response = await fetch('/api/admin/' + path, {
+    method,
+    headers:{ 'Content-Type':'application/json', 'Authorization':'Bearer ' + token },
+    body: payload ? JSON.stringify(payload) : undefined
+  });
+  const data = await response.json().catch(()=>({}));
+  if(authToken !== token) throw new Error('Abgemeldet.');
+  if(response.status === 401){
+    leaveApp('Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.');
+    throw new Error('Abgemeldet.');
+  }
+  if(!response.ok) throw new Error(data.error || 'Das hat nicht geklappt.');
+  return data;
 }
 
-setupAdminForm('changeSchoolPassword', 'school-password', ()=> ({
-  password: document.getElementById('newSchoolPassword').value
-}), 'Schulpasswort gespeichert.');
+async function loadAdmin(){
+  try{
+    adminData = await adminRequest('GET', 'overview');
+    renderAdminSchools();
+    renderAdminUsers();
+  }catch(e){
+    document.getElementById('adminSchools').textContent = e.message;
+  }
+}
 
-setupAdminForm('resetUserPassword', 'user-password', ()=> ({
-  username: document.getElementById('resetUsername').value.trim(),
-  password: document.getElementById('newUserPassword').value
-}), 'Nutzerpasswort wurde zurückgesetzt.');
+function renderAdminSchools(){
+  const container = document.getElementById('adminSchools');
+  container.replaceChildren();
+  adminData.schools.forEach(school => {
+    const row = document.createElement('div');
+    row.className = 'admin-row';
+    row.innerHTML = `
+      <div>
+        <div class="name">${escapeHtml(school.name)}${school.hasPassword
+          ? '<span class="pill">aktiv</span>' : '<span class="pill warn">kein Passwort</span>'}</div>
+        <div class="klasse">${school.userCount} ${school.userCount === 1 ? 'Konto' : 'Konten'}</div>
+      </div>
+      <form>
+        <input type="password" minlength="8" required autocomplete="new-password"
+          placeholder="Neues Schulpasswort" aria-label="Neues Schulpasswort für ${escapeHtml(school.name)}">
+        <button class="btn small">Speichern</button>
+        <p class="admin-status" role="status"></p>
+      </form>`;
+    const form = row.querySelector('form');
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const status = form.querySelector('[role="status"]');
+      event.submitter.disabled = true;
+      status.textContent = '';
+      try{
+        await adminRequest('PUT', 'schools/' + encodeURIComponent(school.id) + '/password', { password: form.querySelector('input').value });
+        form.reset();
+        if(!school.hasPassword){ await loadAdmin(); return; }
+        status.textContent = 'Schulpasswort gespeichert.';
+      }catch(e){
+        status.textContent = e.message;
+      }finally{
+        event.submitter.disabled = false;
+      }
+    };
+    container.appendChild(row);
+  });
+
+  const select = document.getElementById('adminUserSchool');
+  const previous = select.value;
+  select.replaceChildren(new Option('Alle Schulen', ''));
+  adminData.schools.forEach(school => select.add(new Option(school.name, school.id)));
+  select.value = adminData.schools.some(s => s.id === previous) ? previous : '';
+}
+
+function renderAdminUsers(){
+  const container = document.getElementById('adminUsers');
+  container.replaceChildren();
+  if(!adminData) return;
+  const schoolId = document.getElementById('adminUserSchool').value;
+  const query = document.getElementById('adminUserSearch').value.trim().toLowerCase();
+  const users = adminData.users.filter(u => (!schoolId || u.school === schoolId) &&
+    (!query || [u.name, u.klasse, u.username].some(v => (v || '').toLowerCase().includes(query))));
+  if(!users.length){
+    container.innerHTML = '<div class="tagline">Keine Konten gefunden.</div>';
+    return;
+  }
+  users.forEach(user => {
+    const row = document.createElement('div');
+    row.className = 'admin-row';
+    row.innerHTML = `
+      <div>
+        <div class="name">${escapeHtml(user.name)} <span class="klasse">(${escapeHtml(user.klasse)})</span></div>
+        <div class="klasse">${escapeHtml(user.username)} · ${escapeHtml(user.schoolName || '')}</div>
+      </div>
+      <form>
+        <input type="password" minlength="8" required autocomplete="new-password"
+          placeholder="Neues Passwort" aria-label="Neues Passwort für ${escapeHtml(user.username)}">
+        <button class="btn small">Zurücksetzen</button>
+        <p class="admin-status" role="status"></p>
+      </form>`;
+    const form = row.querySelector('form');
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const status = form.querySelector('[role="status"]');
+      event.submitter.disabled = true;
+      status.textContent = '';
+      try{
+        await adminRequest('PUT', 'user-password', { username: user.username, password: form.querySelector('input').value });
+        form.reset();
+        status.textContent = 'Passwort zurückgesetzt. Bitte das neue Passwort an die Person weitergeben.';
+      }catch(e){
+        status.textContent = e.message;
+      }finally{
+        event.submitter.disabled = false;
+      }
+    };
+    container.appendChild(row);
+  });
+}
+
+document.getElementById('addSchoolForm').onsubmit = async event => {
+  event.preventDefault();
+  const form = event.target;
+  const status = form.querySelector('[role="status"]');
+  event.submitter.disabled = true;
+  status.textContent = '';
+  try{
+    const { school } = await adminRequest('POST', 'schools', {
+      name: document.getElementById('newSchoolName').value.trim(),
+      password: document.getElementById('newSchoolPasswordInitial').value
+    });
+    form.reset();
+    status.textContent = `„${school.name}“ wurde angelegt und erscheint jetzt in der Schulauswahl.`;
+    await loadAdmin();
+  }catch(e){
+    status.textContent = e.message;
+  }finally{
+    event.submitter.disabled = false;
+  }
+};
+
+document.getElementById('adminUserSchool').onchange = renderAdminUsers;
+document.getElementById('adminUserSearch').oninput = renderAdminUsers;
+document.getElementById('openAdmin').onclick = ()=>{
+  adminOverlay.classList.add('show');
+  loadAdmin();
+};
+document.getElementById('closeAdmin').onclick = ()=> adminOverlay.classList.remove('show');
+adminOverlay.addEventListener('click', e => { if(e.target === adminOverlay) adminOverlay.classList.remove('show'); });
 
 /* ---------- NACHRICHTEN ---------- */
 const allMessages = new Map();
@@ -758,6 +996,9 @@ const messagesBody = document.getElementById('messagesBody');
 let activeThread = null;
 let messagePoll;
 let pendingMessageFetch;
+// IDs, die beim letzten Abruf schon bekannt waren. null = noch kein Abruf in
+// dieser Sitzung, dann gibt es fuer alte Nachrichten keine Mitteilung.
+let knownMessageIds = null;
 
 async function fetchMessages(){
   const token = authToken;
@@ -774,7 +1015,7 @@ async function fetchMessages(){
     }
     if(!r.ok) return;
     const data = await r.json();
-    if(authToken === token) mergeMessages(data.messages);
+    if(authToken === token) syncMessages(data.messages);
   }catch(e){
     // Keep the current chat visible. The next poll retries automatically.
   }finally{
@@ -782,20 +1023,46 @@ async function fetchMessages(){
   }
 }
 
-function mergeMessages(messages){
-  const added = messages.filter(m => !allMessages.has(m.id));
-  if(!added.length) return;
-  added.forEach(m => allMessages.set(m.id, m));
+function messageState(m){ return m.id + (m.read ? 'r' : 'u'); }
+
+function syncMessages(messages){
+  const before = [...allMessages.values()].map(messageState).sort().join();
+  const after = messages.map(messageState).sort().join();
+  const firstSync = knownMessageIds === null;
+  const incoming = firstSync ? [] : messages.filter(m => !knownMessageIds.has(m.id) && m.to === currentUser.username);
+  knownMessageIds = new Set(messages.map(m => m.id));
+  if(before === after) return;
+  allMessages.clear();
+  messages.forEach(m => allMessages.set(m.id, m));
+  // Ist die Unterhaltung gerade offen, gilt die neue Nachricht sofort als gelesen.
+  const openNow = messagesOverlay.classList.contains('show') && activeThread;
+  if(openNow && incoming.some(m => conversationKey(m) === activeThread)) markThreadRead(activeThread);
+  refreshMessagesView();
+  const notify = incoming.filter(m => !(openNow && conversationKey(m) === activeThread));
+  if(notify.length){
+    const latest = notify[notify.length - 1];
+    const label = notify.length === 1
+      ? `📨 Neue Nachricht von ${latest.fromName} – zum Öffnen tippen`
+      : `📨 ${notify.length} neue Nachrichten – zum Öffnen tippen`;
+    showToast(label, ()=> openMessages(notify.length === 1 ? conversationKey(latest) : null), 6000);
+  }
+}
+
+function refreshMessagesView(){
   updateUnreadBadge();
   if(!messagesOverlay.classList.contains('show')) return;
   if(!activeThread) renderInbox();
-  else if(added.some(m => conversationKey(m) === activeThread)) renderThreadMessages();
+  else if(threadMessages(activeThread).length) renderThreadMessages();
+  else renderInbox();
 }
+
+function isUnread(m){ return m.to === currentUser.username && !m.read; }
 
 function updateUnreadBadge(){
   const badge = document.getElementById('unreadBadge');
-  badge.style.display = allMessages.size ? 'inline' : 'none';
-  badge.textContent = '(' + allMessages.size + ')';
+  const unread = currentUser ? [...allMessages.values()].filter(isUnread).length : 0;
+  badge.style.display = unread ? 'inline' : 'none';
+  badge.textContent = unread;
 }
 
 async function sendMessage(listingId, to, text){
@@ -810,7 +1077,45 @@ async function sendMessage(listingId, to, text){
   });
   const data = await r.json();
   if(!r.ok) throw new Error(data.error || 'Senden hat nicht geklappt.');
-  if(authToken === token) mergeMessages([data.message]);
+  if(authToken === token){
+    allMessages.set(data.message.id, data.message);
+    knownMessageIds?.add(data.message.id);
+    refreshMessagesView();
+  }
+}
+
+async function conversationAction(action, key){
+  const [listingId, other] = JSON.parse(key);
+  const r = await fetch('/api/messages/' + action, {
+    method:'POST',
+    headers:{ 'Content-Type':'application/json', 'Authorization':'Bearer ' + authToken },
+    body: JSON.stringify({ listingId, other })
+  });
+  if(!r.ok){
+    const data = await r.json().catch(()=>({}));
+    throw new Error(data.error || 'Das hat nicht geklappt.');
+  }
+}
+
+function markThreadRead(key){
+  const unread = threadMessages(key).filter(isUnread);
+  if(!unread.length) return;
+  unread.forEach(m => { m.read = true; });
+  updateUnreadBadge();
+  conversationAction('read', key).catch(()=>{ /* Der naechste Abruf korrigiert den Zaehler. */ });
+}
+
+async function deleteThread(key){
+  if(!confirm('Diese Unterhaltung löschen? Sie verschwindet nur bei dir.')) return;
+  try{
+    await conversationAction('hide', key);
+    threadMessages(key).forEach(m => allMessages.delete(m.id));
+    activeThread = null;
+    refreshMessagesView();
+    showToast('Unterhaltung gelöscht.');
+  }catch(e){
+    showToast(e.message);
+  }
 }
 
 function conversationKey(m){
@@ -840,27 +1145,31 @@ function renderInbox(){
   });
   const convos = [...byConvo.values()].map(list=>{
     list.sort((a,b)=> a.createdAt - b.createdAt);
-    return list[list.length - 1];
-  }).sort((a,b)=> b.createdAt - a.createdAt);
+    return { last: list[list.length - 1], unread: list.filter(isUnread).length };
+  }).sort((a,b)=> b.last.createdAt - a.last.createdAt);
 
   body.innerHTML = '';
-  convos.forEach(m=>{
+  convos.forEach(({ last: m, unread })=>{
+    const key = conversationKey(m);
     const otherName = m.from === currentUser.username ? m.toName : m.fromName;
     const row = document.createElement('div');
-    row.className = 'profile-btn';
+    row.className = 'profile-btn' + (unread ? ' unread' : '');
     row.innerHTML = `
-      <div>
-        <div class="name">${escapeHtml(otherName)}</div>
+      <div style="min-width:0;">
+        <div class="name">${escapeHtml(otherName)}${unread ? ` <span class="pill">${unread} neu</span>` : ''}</div>
         <div class="klasse">zu „${escapeHtml(m.listingTitle)}“ · ${escapeHtml(m.text.slice(0,60))}</div>
       </div>
+      <button class="btn small secondary" aria-label="Unterhaltung löschen">Löschen</button>
     `;
-    row.onclick = ()=> openThread(conversationKey(m));
+    row.onclick = ()=> openThread(key);
+    row.querySelector('button').onclick = e => { e.stopPropagation(); deleteThread(key); };
     body.appendChild(row);
   });
 }
 
 function renderThreadMessages(scrollToEnd = false){
   const history = document.getElementById('chatHistory');
+  if(!history) return;
   const nearEnd = history.scrollHeight - history.scrollTop - history.clientHeight < 40;
   const previousTop = history.scrollTop;
   history.innerHTML = threadMessages(activeThread).map(m => {
@@ -873,20 +1182,24 @@ function renderThreadMessages(scrollToEnd = false){
 function openThread(key){
   const [listingId, otherUsername] = JSON.parse(key);
   const [first] = threadMessages(key);
-  if(!first) return;
+  if(!first){ renderInbox(); return; }
   activeThread = key;
+  markThreadRead(key);
   const otherName = first.from === currentUser.username ? first.toName : first.fromName;
   document.getElementById('messagesTitle').innerHTML = `<button class="btn link" id="backToInbox">← Zurück</button> ${escapeHtml(otherName)}`;
 
   messagesBody.innerHTML = `
+    <div class="tagline" style="margin-bottom:10px;">zu „${escapeHtml(first.listingTitle)}“</div>
     <div class="chat-history" id="chatHistory"></div>
     <textarea id="replyText" placeholder="Antwort schreiben…" aria-label="Antwort schreiben"></textarea>
     <div class="actions">
       <button class="btn small" id="sendReplyBtn">Senden</button>
+      <button class="btn small secondary" id="deleteThreadBtn">Unterhaltung löschen</button>
     </div>
   `;
   renderThreadMessages(true);
   document.getElementById('backToInbox').onclick = renderInbox;
+  document.getElementById('deleteThreadBtn').onclick = ()=> deleteThread(key);
   const reply = document.getElementById('replyText');
   const send = document.getElementById('sendReplyBtn');
   send.onclick = async ()=>{
@@ -908,13 +1221,17 @@ function openThread(key){
   };
 }
 
-document.getElementById('openMessages').onclick = ()=>{
-  renderInbox();
+function openMessages(key){
+  document.querySelectorAll('.overlay.show').forEach(o => o.classList.remove('show'));
   messagesOverlay.classList.add('show');
+  if(key && threadMessages(key).length) openThread(key);
+  else renderInbox();
   fetchMessages();
-};
-document.getElementById('closeMessages').onclick = ()=> messagesOverlay.classList.remove('show');
-messagesOverlay.addEventListener('click', (e)=>{ if(e.target === messagesOverlay) messagesOverlay.classList.remove('show'); });
+}
+
+document.getElementById('openMessages').onclick = ()=> openMessages(null);
+document.getElementById('closeMessages').onclick = ()=>{ messagesOverlay.classList.remove('show'); activeThread = null; };
+messagesOverlay.addEventListener('click', (e)=>{ if(e.target === messagesOverlay){ messagesOverlay.classList.remove('show'); activeThread = null; } });
 
 function setupForm(){
   const catSelect = document.getElementById('fCategory');
@@ -939,7 +1256,85 @@ function setupForm(){
   });
 }
 
+function renderImagePreviews(){
+  const container = document.getElementById('imagePreviews');
+  container.replaceChildren();
+  formImages.forEach((src, index) => {
+    const preview = document.createElement('div');
+    preview.className = 'image-preview';
+    preview.innerHTML = `<img src="${src}" alt="Bild ${index + 1}"><button type="button" aria-label="Bild entfernen">✕</button>`;
+    preview.querySelector('button').onclick = ()=>{ formImages.splice(index, 1); renderImagePreviews(); };
+    container.appendChild(preview);
+  });
+  if(formImages.length === 0){
+    const drop = document.createElement('button');
+    drop.type = 'button';
+    drop.className = 'image-drop';
+    drop.innerHTML = '<span class="icon">📷</span>Fotos hinzufügen<span class="sub">Antippen, um ein Foto aufzunehmen oder auszuwählen – oder Bilder hierher ziehen</span>';
+    drop.onclick = ()=> document.getElementById('fImages').click();
+    container.appendChild(drop);
+  }else if(formImages.length < MAX_IMAGES){
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'image-add';
+    add.textContent = '+';
+    add.setAttribute('aria-label', 'Weiteres Bild hinzufügen');
+    add.onclick = ()=> document.getElementById('fImages').click();
+    container.appendChild(add);
+  }
+}
+
+// Bilder werden vor dem Hochladen auf max. 1280 px verkleinert und als JPEG gespeichert.
+function resizeImage(file){
+  return new Promise((resolve, reject)=>{
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = ()=>{
+      URL.revokeObjectURL(url);
+      const scale = Math.min(1, 1280 / Math.max(img.width, img.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL('image/jpeg', 0.82));
+    };
+    img.onerror = ()=>{ URL.revokeObjectURL(url); reject(new Error('Dieses Bild kann nicht gelesen werden.')); };
+    img.src = url;
+  });
+}
+
+async function addImageFiles(fileList){
+  const files = [...fileList].filter(f => f.type.startsWith('image/'));
+  const free = MAX_IMAGES - formImages.length;
+  if(files.length > free) showToast(`Es sind höchstens ${MAX_IMAGES} Bilder möglich.`);
+  for(const file of files.slice(0, free)){
+    try{ formImages.push(await resizeImage(file)); }
+    catch(e){ showToast(e.message); }
+  }
+  renderImagePreviews();
+}
+
+document.getElementById('fImages').onchange = event =>{
+  const files = [...event.target.files];
+  event.target.value = '';
+  addImageFiles(files);
+};
+
+const imagePreviews = document.getElementById('imagePreviews');
+imagePreviews.addEventListener('dragover', e => { e.preventDefault(); imagePreviews.classList.add('dragover'); });
+imagePreviews.addEventListener('dragleave', ()=> imagePreviews.classList.remove('dragover'));
+imagePreviews.addEventListener('drop', e => {
+  e.preventDefault();
+  imagePreviews.classList.remove('dragover');
+  addImageFiles(e.dataTransfer.files);
+});
+
 function resetForm(){
+  formImages = [];
+  renderImagePreviews();
   document.getElementById('fTitle').value='';
   document.getElementById('fPrice').value='';
   document.getElementById('fGrade').value='';
@@ -968,7 +1363,10 @@ document.getElementById('submitListing').onclick = async ()=>{
     grade: document.getElementById('fGrade').value.trim(),
     emoji: selectedEmoji,
     desc: document.getElementById('fDesc').value.trim(),
+    images: formImages,
   };
+  const submit = document.getElementById('submitListing');
+  submit.disabled = true;
   try{
     const listing = await createListing(payload);
     listings.push(listing);
@@ -978,6 +1376,8 @@ document.getElementById('submitListing').onclick = async ()=>{
     showToast('Inserat veröffentlicht 🎉');
   }catch(e){
     showToast(e.message || 'Veröffentlichen hat nicht geklappt.');
+  }finally{
+    submit.disabled = false;
   }
 };
 
@@ -990,6 +1390,7 @@ function init(){
   setupForm();
   document.getElementById('authScreen').style.display = 'flex';
   prefillLastUsername();
+  loadSchools();
 }
 init();
 </script>

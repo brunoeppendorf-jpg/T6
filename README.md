@@ -60,16 +60,38 @@ Startpasswort über dessen Einstellungen für Umgebungsvariablen gesetzt und nac
 der Einrichtung wieder entfernt werden.
 
 Auf der Startseite **Admin-Login** öffnen und sich mit dem Admin-Konto anmelden.
-Unter **Mein Profil → Schulverwaltung** das gemeinsame Schulpasswort mit
-mindestens acht Zeichen festlegen und es der Schule mitteilen. Mitglieder wählen
-**Sportschule Halle**, geben das Schulpasswort ein und melden sich anschließend
-mit ihrem persönlichen Konto an oder registrieren sich.
+Oben erscheint dann **Verwaltung**. Dort kann Bruno:
 
-In derselben Verwaltung kann Bruno für ein bestehendes Konto anhand seines
-Nutzernamens ein neues persönliches Passwort setzen. Das neue Passwort separat
-an die Person weitergeben. Bestehende Sitzungen dieses Kontos werden beendet.
-Eine Änderung des Schulpassworts gilt für künftige Anmeldungen und
-Registrierungen. Bereits angemeldete Mitglieder bleiben dabei angemeldet.
+- **Schulen anlegen** (Name + Schulpasswort mit mindestens acht Zeichen). Eine
+  Schule erscheint in der Schulauswahl der Anmeldung, sobald sie ein
+  Schulpasswort hat.
+- **Das Schulpasswort jeder Schule einzeln ändern.** Die Änderung gilt für
+  künftige Anmeldungen und Registrierungen; bereits angemeldete Mitglieder
+  bleiben angemeldet.
+- **Schülerpasswörter zurücksetzen.** Die Konten lassen sich nach Schule filtern
+  und durchsuchen. Das neue Passwort separat an die Person weitergeben;
+  bestehende Sitzungen dieses Kontos werden beendet.
+- Als Admin alle Inserate aller Schulen sehen und bei Bedarf löschen.
+
+Mitglieder wählen bei der Anmeldung zuerst ihre Schule, geben das Schulpasswort
+ein und melden sich erst danach mit ihrem persönlichen Konto an oder
+registrieren sich. Jedes Konto gehört zu genau einer Schule und sieht nur die
+Inserate dieser Schule.
+
+Beim Update von der Ein-Schul-Version werden alle bestehenden Konten, Inserate
+und das bisherige Schulpasswort automatisch der **Sportschule Halle** zugeordnet.
+
+## Bilder und Nachrichten
+
+- Zu jedem Inserat können bis zu vier Bilder hochgeladen werden. Der Browser
+  verkleinert sie vorher; gespeichert werden sie unter `DATA_DIR/uploads` und
+  beim Löschen des Inserats mit entfernt. Die Bilder sind über ihre zufällige
+  Adresse ohne Anmeldung abrufbar – bitte keine Fotos von Personen hochladen.
+- Bei einer neuen Nachricht erscheint eine Mitteilung, die per Klick direkt die
+  Unterhaltung öffnet. Der Zähler oben zeigt nur ungelesene Nachrichten; beim
+  Öffnen einer Unterhaltung gilt sie als gelesen.
+- Unterhaltungen lassen sich löschen. Sie verschwinden nur beim eigenen Konto;
+  haben beide Seiten gelöscht, wird die Unterhaltung vom Server entfernt.
 
 ## Dauerhaft laufen lassen
 
