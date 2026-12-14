@@ -121,7 +121,16 @@ app.use('/api', (req, res, next) => {
 // Inserate duerfen Bilder enthalten und brauchen deshalb ein groesseres Limit.
 app.use('/api/listings', express.json({ limit: '12mb' }));
 app.use(express.json({ limit: '2mb' }));
-app.use(express.static(path.join(__dirname, 'public')));
+// Schriften aendern sich nie -> ein Jahr im Browser behalten. HTML, CSS und JS
+// werden bei jedem Aufruf kurz geprueft (ETag), damit Updates sofort ankommen.
+app.use('/fonts', express.static(path.join(__dirname, 'public', 'fonts'), { maxAge: '365d', immutable: true }));
+app.use(express.static(path.join(__dirname, 'public'), { maxAge: 0 }));
+
+// Fuer Health-Checks von Render, Uptime-Monitoren o. Ae.: antwortet nur mit "ok".
+app.get('/healthz', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.type('text/plain').send('ok');
+});
 
 // ---------- Impressum und Datenschutzerklaerung (ohne Anmeldung erreichbar) ----------
 function retentionDays() {
@@ -141,24 +150,67 @@ app.get('/api/legal-status', (req, res) => {
   res.json({ complete: legalComplete(readState().legal) });
 });
 
-// ---------- Sessions (einfaches Token-System, nur im Arbeitsspeicher) ----------
-// token -> { username, expiresAt }. Eine Anmeldung gilt hoechstens 7 Tage,
-// danach (oder nach einem Server-Neustart) muss man sich neu anmelden.
+// ---------- Sessions ----------
+// Eine Anmeldung gilt hoechstens 7 Tage. Die Sitzungen werden in sessions.json
+// gespeichert, damit ein Neustart oder Deploy nicht alle abmeldet. Gespeichert
+// wird nur ein SHA-256-Hash des Tokens - wer die Datei liest, kann sich damit
+// nicht anmelden.
 const SESSION_LIFETIME = 7 * 24 * 60 * 60 * 1000;
-const sessions = new Map();
+const SESSION_FILE = path.join(DATA_DIR, 'sessions.json');
+const sessions = new Map(); // Token-Hash -> { username, expiresAt }
+
+function tokenHash(token) {
+  return crypto.createHash('sha256').update(String(token)).digest('hex');
+}
+
+function loadSessions() {
+  try {
+    const stored = JSON.parse(fs.readFileSync(SESSION_FILE, 'utf-8'));
+    const now = Date.now();
+    for (const [hash, session] of Object.entries(stored)) {
+      if (/^[a-f0-9]{64}$/.test(hash) && session && typeof session.username === 'string' &&
+          Number.isFinite(session.expiresAt) && session.expiresAt > now) {
+        sessions.set(hash, { username: session.username, expiresAt: session.expiresAt });
+      }
+    }
+  } catch (error) {
+    if (error.code !== 'ENOENT') console.warn('Gespeicherte Sitzungen nicht lesbar, alle müssen sich neu anmelden:', error.message);
+  }
+}
+
+function saveSessions() {
+  try {
+    writeJsonFile(SESSION_FILE, Object.fromEntries(sessions));
+  } catch (error) {
+    // Kein Grund, die Anfrage scheitern zu lassen: die Sitzung gilt im Arbeitsspeicher weiter.
+    console.error('Sitzungen konnten nicht gespeichert werden:', error.message);
+  }
+}
 
 function sessionFor(token) {
-  const session = token && sessions.get(token);
+  if (!token) return null;
+  const hash = tokenHash(token);
+  const session = sessions.get(hash);
   if (!session) return null;
   if (session.expiresAt <= Date.now()) {
-    sessions.delete(token);
+    sessions.delete(hash);
+    saveSessions();
     return null;
   }
   return session;
 }
 
+function endSession(token) {
+  if (token && sessions.delete(tokenHash(token))) saveSessions();
+}
+
 setInterval(() => {
-  for (const token of sessions.keys()) sessionFor(token);
+  const now = Date.now();
+  let changed = false;
+  for (const [hash, session] of sessions) {
+    if (session.expiresAt <= now) { sessions.delete(hash); changed = true; }
+  }
+  if (changed) saveSessions();
 }, 60 * 60 * 1000).unref();
 
 function makeToken() {
@@ -290,16 +342,22 @@ function messageView(message, viewer, state) {
   };
 }
 
-function writeState(state) {
-  const temporaryFile = DATA_FILE + '.tmp';
+// Schreibt erst in eine Hilfsdatei und benennt sie dann um: so ist die Datei
+// nach einem Absturz entweder alt oder neu, aber nie halb geschrieben.
+function writeJsonFile(file, data) {
+  const temporaryFile = file + '.tmp';
   const fd = fs.openSync(temporaryFile, 'w', 0o600);
   try {
-    fs.writeFileSync(fd, JSON.stringify(state, null, 2), 'utf-8');
+    fs.writeFileSync(fd, JSON.stringify(data, null, 2), 'utf-8');
     fs.fsyncSync(fd);
   } finally {
     fs.closeSync(fd);
   }
-  fs.renameSync(temporaryFile, DATA_FILE);
+  fs.renameSync(temporaryFile, file);
+}
+
+function writeState(state) {
+  writeJsonFile(DATA_FILE, state);
 }
 
 function validNewPassword(password, minimum) {
@@ -371,7 +429,8 @@ function imageCookieOptions(req) {
 function startSession(res, user, state) {
   const token = makeToken();
   const expiresAt = Date.now() + SESSION_LIFETIME;
-  sessions.set(token, { username: user.username, expiresAt });
+  sessions.set(tokenHash(token), { username: user.username, expiresAt });
+  saveSessions();
   res.cookie(IMAGE_COOKIE, token, { ...imageCookieOptions(res.req), maxAge: SESSION_LIFETIME });
   res.json({ user: publicUser(user, state), token, expiresAt });
 }
@@ -404,9 +463,11 @@ function removeAccount(state, username) {
 }
 
 function endSessionsOf(username) {
-  for (const [token, session] of sessions) {
-    if (session.username === username) sessions.delete(token);
+  let changed = false;
+  for (const [hash, session] of sessions) {
+    if (session.username === username) { sessions.delete(hash); changed = true; }
   }
+  if (changed) saveSessions();
 }
 
 app.get('/api/schools', (req, res) => {
@@ -803,10 +864,11 @@ app.put('/api/admin/own-password', requireAuth, requireAdmin, async (req, res, n
     latest.passwordHash = passwordHash;
     writeState(state);
     // Andere Sitzungen dieses Admins beenden, die aktuelle bleibt bestehen.
-    const current = (req.headers.authorization || '').slice(7);
-    for (const [token, session] of sessions) {
-      if (session.username === req.username && token !== current) sessions.delete(token);
+    const current = tokenHash((req.headers.authorization || '').slice(7));
+    for (const [hash, session] of sessions) {
+      if (session.username === req.username && hash !== current) sessions.delete(hash);
     }
+    saveSessions();
     res.json({ ok: true });
   } catch (error) {
     next(error);
@@ -896,7 +958,7 @@ app.delete('/api/admin/users/:username', requireAuth, requireAdmin, (req, res) =
 // ---------- Logout ----------
 app.post('/api/logout', requireAuth, (req, res) => {
   const auth = req.headers.authorization || '';
-  sessions.delete(auth.slice(7));
+  endSession(auth.slice(7));
   res.clearCookie(IMAGE_COOKIE, imageCookieOptions(req));
   res.json({ ok: true });
 });
@@ -983,7 +1045,16 @@ function decodeImages(images) {
 }
 
 function saveImages(decoded) {
+  try {
   fs.mkdirSync(UPLOAD_DIR, { recursive: true, mode: 0o700 });
+  fs.accessSync(DATA_DIR, fs.constants.W_OK);
+} catch (error) {
+  console.error(`\nDer Datenordner ${DATA_DIR} ist nicht beschreibbar (${error.code || error.message}).
+Prüfe DATA_DIR. Bei Render: Ist unter „Disks“ eine Disk mit genau diesem Mount Path
+angelegt? Ohne Disk DATA_DIR entfernen (dann gehen die Daten bei jedem Neustart verloren).\n`);
+  process.exit(1);
+}
+loadSessions();
   return decoded.map(({ bytes, ext }) => {
     const file = crypto.randomBytes(16).toString('hex') + '.' + ext;
     fs.writeFileSync(path.join(UPLOAD_DIR, file), bytes, { mode: 0o600 });
@@ -1213,7 +1284,16 @@ app.use('/api', (error, req, res, next) => {
   res.status(error.status || 500).json({ error: message });
 });
 
-fs.mkdirSync(UPLOAD_DIR, { recursive: true, mode: 0o700 });
+try {
+  fs.mkdirSync(UPLOAD_DIR, { recursive: true, mode: 0o700 });
+  fs.accessSync(DATA_DIR, fs.constants.W_OK);
+} catch (error) {
+  console.error(`\nDer Datenordner ${DATA_DIR} ist nicht beschreibbar (${error.code || error.message}).
+Prüfe DATA_DIR. Bei Render: Ist unter „Disks“ eine Disk mit genau diesem Mount Path
+angelegt? Ohne Disk DATA_DIR entfernen (dann gehen die Daten bei jedem Neustart verloren).\n`);
+  process.exit(1);
+}
+loadSessions();
 // Erstes Admin-Konto: wird nur angelegt, solange es noch keinen Admin gibt.
 // Weitere Admins legt ein Admin danach in der Verwaltung an.
 const initialState = readState();
@@ -1272,6 +1352,16 @@ function runCleanup() {
 runCleanup();
 setInterval(runCleanup, CLEANUP_INTERVAL).unref();
 
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`SchoolSupply läuft auf http://localhost:${PORT}`);
 });
+
+// Bei einem Deploy oder Neustart schickt die Plattform SIGTERM: laufende
+// Anfragen noch zu Ende bearbeiten, dann beenden.
+for (const signal of ['SIGTERM', 'SIGINT']) {
+  process.on(signal, () => {
+    console.log(`${signal} erhalten, SchoolSupply wird beendet …`);
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 10000).unref();
+  });
+}

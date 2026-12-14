@@ -220,7 +220,7 @@ npm ci --omit=dev
 pm2 restart schoolsupply
 ```
 
-Nach einem Neustart müssen sich alle neu anmelden. Ab und zu auch das System
+Anmeldungen bleiben über Neustarts hinweg erhalten. Ab und zu auch das System
 aktualisieren: `sudo apt update && sudo apt upgrade -y`
 
 ## Nützliche Befehle

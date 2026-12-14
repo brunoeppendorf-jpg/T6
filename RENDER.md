@@ -15,7 +15,7 @@ Render baut die App direkt aus GitHub und liefert sie mit HTTPS aus. Die Datei
    das Repository geben.
 2. **New → Blueprint** → Repository auswählen. Render liest `render.yaml` und legt an:
    - Web Service `schoolsupply` in **Frankfurt**, Plan *Starter*
-   - Build `npm ci --omit=dev`, Start `npm start`
+   - Build `npm ci`, Start `npm start`, Health-Check `/healthz`
    - Disk `schoolsupply-data` (1 GB) unter `/var/data`
    - `DATA_DIR=/var/data`, `TRUST_PROXY=1`, `NODE_VERSION=22`
 3. Render fragt nach `ADMIN_USERNAME`, `ADMIN_PASSWORD` und `ADMIN_NAME`.
@@ -30,11 +30,19 @@ Render baut die App direkt aus GitHub und liefert sie mit HTTPS aus. Die Datei
 Eigene Domain: im Service unter **Settings → Custom Domains** eintragen und den
 DNS-Eintrag setzen, den Render anzeigt. Das Zertifikat erstellt Render selbst.
 
+## Häufige Fehler
+
+| Meldung im Log | Ursache | Lösung |
+|---|---|---|
+| `Unknown command: "ci—"` | Build Command falsch abgetippt; die Autokorrektur macht aus `--` einen langen Strich | Build Command auf `npm ci` setzen |
+| `Der Datenordner /var/data ist nicht beschreibbar` bzw. `EACCES … mkdir '/var/data/uploads'` | `DATA_DIR=/var/data` gesetzt, aber keine Disk mit diesem Mount Path | Disk mit Mount Path `/var/data` anlegen (bezahlter Plan) – oder zum Testen `DATA_DIR` löschen |
+| `Es gibt noch kein Admin-Konto` | `ADMIN_USERNAME`/`ADMIN_PASSWORD` fehlen | Beide setzen und neu deployen |
+
 ## Updates
 
 `autoDeploy` ist eingeschaltet: Jede Änderung auf dem verbundenen Branch (`main`)
 wird automatisch gebaut und ausgerollt. Mit einer Disk gibt es dabei eine kurze
-Unterbrechung; Anmeldungen bleiben nicht erhalten (Sitzungen liegen im Arbeitsspeicher).
+Unterbrechung; Anmeldungen bleiben erhalten.
 
 ## Backups
 

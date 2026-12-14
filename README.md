@@ -59,7 +59,8 @@ Andere Mitglieder sehen nur diese beiden Angaben, nie den Nutzernamen.
 Nutzernamen dürfen nur `a–z`, Ziffern, Punkt, Bindestrich und Unterstrich
 enthalten (3–30 Zeichen).
 
-Eine Anmeldung gilt **7 Tage** (und endet bei einem Server-Neustart).
+Eine Anmeldung gilt **7 Tage**. Sitzungen überstehen Neustarts und Deploys; in
+`DATA_DIR/sessions.json` liegt dafür nur ein Hash jedes Tokens.
 
 ## Verwaltung für Admins
 

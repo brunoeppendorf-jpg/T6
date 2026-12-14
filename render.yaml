@@ -7,9 +7,9 @@ services:
     # Eine Persistent Disk gibt es nur auf bezahlten Plänen.
     # Ohne Disk gehen alle Daten bei jedem Neustart verloren.
     plan: starter
-    buildCommand: npm ci --omit=dev
+    buildCommand: npm ci
     startCommand: npm start
-    healthCheckPath: /api/schools
+    healthCheckPath: /healthz
     autoDeploy: true
     disk:
       name: schoolsupply-data
